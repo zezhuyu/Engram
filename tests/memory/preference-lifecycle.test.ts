@@ -6,6 +6,7 @@ import { AdaptiveIntelligence } from '../../packages/adaptive/index.js';
 import { IntelligenceEngine } from '../../packages/intelligence/index.js';
 import { Engram, eventFromHostPayload, type ModelCallOptions, type ModelProposal, type ModelRequest } from '../../packages/sdk/index.js';
 import { createRegistration, drainSpool, enqueueEvent } from '../../packages/memory/capture.js';
+import { AgentProjectRegistry } from '../../packages/memory/agent-projects.js';
 import { buildSessionContext } from '../../packages/memory/session-context.js';
 import { buildPack } from '../dream/pack.js';
 import { recordCase } from '../helpers/report.js';
@@ -35,10 +36,13 @@ async function setup(t: Parameters<typeof world>[0]) {
   const w = await world(t, { provider: false }); await buildPack(w.vault); const provider = new Extractor();
   const ai = new AdaptiveIntelligence(w.vault, provider); await ai.configure({ enabled: true, autoAccept: 'low-risk', timezone: 'UTC', resources: { maxLoadAverage: 10_000, maxRssMiB: 1_000_000, activityPollMs: 20 } } as never);
   const registrations = new Map<string, Awaited<ReturnType<typeof createRegistration>>>();
+  const registry = new AgentProjectRegistry(w.vault); await registry.ensureRegistry();
+  const linkedProjects = new Set<string>();
   /** What the host hook does: a prompt becomes a queued, redacted event, then a committed observation. Returns the event so a delivery can be repeated. */
   const say = async (workspaceId: string, prompt: string, extra: Record<string, unknown> = {}) => {
-    let reg = registrations.get(workspaceId); if (!reg) { reg = await createRegistration(w.vault, { host: 'claude-code', principalId: 'tester', workspaceId, consent: true }); registrations.set(workspaceId, reg); }
-    const event = eventFromHostPayload(reg, { hook_event_name: 'UserPromptSubmit', session_id: `sess-${workspaceId}`, cwd: '/p', prompt_id: `p${++counter}`, prompt, ...extra })!;
+    let reg = registrations.get(workspaceId); if (!reg) { reg = await createRegistration(w.vault, { host: 'claude-code', principalId: 'tester', workspaceId: 'personal', consent: true }); registrations.set(workspaceId, reg); }
+    if (!linkedProjects.has(workspaceId)) { await registry.observe(workspaceId, { displayName: workspaceId, host: 'claude-code' }); await registry.link(workspaceId, workspaceId); linkedProjects.add(workspaceId); }
+    const event = eventFromHostPayload(reg, { hook_event_name: 'UserPromptSubmit', session_id: `sess-${workspaceId}`, cwd: `/projects/${workspaceId}`, prompt_id: `p${++counter}`, prompt, ...extra })!;
     await enqueueEvent(w.root, { registrationId: reg.id, event }); await drainSpool(w.root); return { reg, event };
   };
   const cycle = async (label: string) => { const c = (await ai.runCycle({ kind: 'manual', idempotencyKey: `${label}-${++counter}`, respectActivity: false })).cycle!; return c; };

@@ -28,6 +28,10 @@ The reviewed-proposal gate applies to the new `wiki_change` proposal tools and m
 
 Automatic capture is disabled by default and requires consent both when the server registration is created and when a host hook is installed. Claude Code and Codex send only selected lifecycle fields to the authenticated capture endpoint. The remote client writes a minimized, redacted delivery spool under `~/.Engram-remote-spool`; bearer credentials are read from the environment and never stored there. Observation text receives a limited pattern-based secret redaction pass; it cannot guarantee removal of all secrets. Review selected input before enabling capture.
 
+For Claude Code and Codex hook events that include a project folder name, the server derives a bounded slug and records it in the owner-reviewed `agent-projects` registry in Personal. New projects remain pending and their events stay in Personal with routing metadata; ignored projects are likewise kept in Personal and marked ignored. Linking routes future events to the selected workspace only after the registered principal's write ACL succeeds. The server ignores payload workspace claims and checks the event against its pinned registration before resolving a route. Registry failures preserve the event in Personal; drain results expose destination ACL fallbacks. Events without project information, owned chat turns, and explicit notes retain their existing routing behavior. Project names and cwd hashes are metadata supplied by the host and should be treated as untrusted labels, not authority.
+
+Historical project events move only through the owner-only `mdb memory project backfill KEY --apply` operation. Its default mode is a read-only count preview. Apply writes and reads back a destination copy with a source revision reference before creating a tombstone revision in Personal. Repeated runs use source-revision idempotency and finish interrupted copy/delete pairs; all original revisions remain in journal history. Backfill uses Vault's ACL-filtered reads and performs no model or network calls.
+
 No model/provider means no model calls. The trusted host configures a built-in provider in `mdb.yaml` or supplies one through the SDK; the CLI and MCP host load that configured provider. A configured provider may send supplied documents outside the machine if it does so. MDB ships no hosted provider implementation. Restrict the actor and provider's network execution environment accordingly. Semantic embeddings are unavailable in this MVP.
 
 ## Disk and erasure limits
@@ -38,16 +42,11 @@ HTTP MCP is self-hosted and bearer-authenticated, but does not terminate TLS its
 
 Replica fork installation is guarded by an internal capability passed only through the replication library to Vault. It accepts only an existing local provisional candidate chain whose first parent is the declared common base, and only in the enrolled writable workspace. It can install the already-authorized server revision as the local current head while retaining candidate bytes as immutable history. It cannot change server state, grant access, fetch external content, or be invoked through CLI/MCP/dashboard inputs. Vault verification checks the fork marker, base, candidate chain, identity and content hashes; a forged marker is reported as corruption.
 
-### TLS reverse proxy (Caddy)
+### TLS reverse proxy
 
-Bind Engram to loopback and terminate public TLS at Caddy. `deploy/Caddyfile` is the supported minimal configuration. Keep bearer tokens in each agent's secret environment; Caddy forwards `Authorization` and the MCP session headers by default. Do not set `MDB_MCP_HTTP_HOST=0.0.0.0` when the service is intended to be reachable only through the proxy. Credential create, revoke, rotation, and failed bearer authorization are recorded in the owner-readable `.mdb/http-credentials.json` audit list; token values and hashes are never included in audit records.
+Engram's HTTP service does not terminate TLS. For a deployment behind Caddy, keep the proxy configuration in Caddy's own configuration directory, outside this repository. Bind Engram to loopback and forward HTTPS to its HTTP listener. Keep bearer tokens in each agent's secret environment; preserve `Authorization` and MCP session headers. Do not set `MDB_MCP_HTTP_HOST=0.0.0.0` when the service is intended to be reachable only through the proxy. Credential create, revoke, rotation, and failed bearer authorization are recorded in the owner-readable `.mdb/http-credentials.json` audit list; token values and hashes are never included in audit records.
 
-```sh
-MDB_MCP_TRANSPORT=http MDB_MCP_HTTP_HOST=127.0.0.1 MDB_MCP_HTTP_PORT=3333 node bin/mdb-mcp.js --root /srv/engram
-caddy run --config deploy/Caddyfile
-```
-
-Point the sample domain at the deployment and verify the certificate and endpoint with `curl --fail-with-body https://memory.example.com/health`. For an internal-only deployment, use a private CA and install its trust root on every agent machine.
+For an internal-only deployment, use a private CA and install its trust root on every agent machine. Verify the endpoint and certificate with `curl --fail-with-body https://<your-hostname>/health`.
 
 ## Model provider boundary
 

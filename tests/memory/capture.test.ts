@@ -286,7 +286,8 @@ test('abandoned sessions are closed as INCOMPLETE with a clearly labeled partial
 
 test('a later session of another authorized principal retrieves the record on demand; unauthorized principals get nothing', async t => {
   const s = await setup(t); const p = await claudePayloads();
-  await quiet(s.hook({ ...p.UserPromptSubmit!, prompt: 'we decided the cache key must include the tenant id' })); await drainSpool(s.root);
+  const projectless = { ...p.UserPromptSubmit!, prompt: 'we decided the cache key must include the tenant id', cwd: undefined };
+  await quiet(s.hook(projectless)); await drainSpool(s.root);
   await s.vault.grant('proj', 'agent-b', ['read']);
   const reader = new Engram(s.root, { actorId: 'agent-b', permissions: [] });
   const found = await reader.memory.query({ mode: 'keyword', query: 'tenant id', scope: 'workspace', workspaceId: 'proj' });

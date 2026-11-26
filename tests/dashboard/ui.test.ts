@@ -26,6 +26,13 @@ test('dashboard view models summarize health and name actionable attention items
   ]);
 });
 
+test('dismissed jobs remain separately counted without raising failed or attention state', () => {
+  const data = { doctor: { state: 'ok', checks: [] }, index: {}, jobs: { pending: 0, running: 0, failed: 0, dead_letter: 0, dismissed: 4 } };
+  assert.equal(deriveCards(data).find(card => card.key === 'jobs')?.state, 'ok');
+  assert.deepEqual(deriveAttention(data), []);
+  assert.match(compactScript(assets['/assets/app.js']!.body), /\['Dismissed',fmt\(status\.jobs\?\.dismissed\)\]/);
+});
+
 test('dashboard embeds a CSP-compatible UI without inline code or unsafe DOM sinks', () => {
   assert.match(assets['/']!.body, /<main/);
   assert.match(assets['/']!.body, /<script type="module" src="\/assets\/app\.js"><\/script>/);
@@ -427,7 +434,7 @@ test('served dashboard script completes its first refresh and renders every scre
     get firstChild(): Element | null { return this.children[0] ?? null; }
     get innerText(): string { return this.textContent + this.children.map(item => item.innerText).join(''); }
   }
-  const screens = ['overview','storage','jobs','dream','capture','clients','connections','client-settings','settings','audit','knowledge','chat','workspaces','wiki-review','settings-error','client-first-setup'];
+  const screens = ['overview','storage','jobs','dream','capture','clients','connections','client-settings','settings','audit','knowledge','chat','workspaces','projects','wiki-review','settings-error','client-first-setup'];
   for (const screen of screens) {
     const elements = new Map<string, Element>();
     const document = {
@@ -452,6 +459,7 @@ test('served dashboard script completes its first refresh and renders every scre
       if (path === '/api/chat/capabilities') return response({ modelConfigured:false, ready:false, remote:false, consentGiven:false });
       if (path.startsWith('/api/documents')) return response({ items:[], cursor:null });
       if (path.startsWith('/api/clients')) return response({ total:1, rows:[{credential:{id:'cred_01234567890123456789',actorId:'studio',permissions:['workspace:proj:read'],lastUsedAt:'2026-11-10T12:00:00Z'},expectedDigest:'digest',clients:[{clientId:'00000000-0000-4000-8000-000000000001',displayName:'Studio Air',hostLabel:'macOS',mode:'cached',state:'Connected',serverReceivedAt:'2026-11-10T12:00:00Z',appVersion:'1.0',lastSync:{serverContactAt:null,outboxDeliveredAt:null,fileSyncCommittedAt:null,contextFetchedAt:null},queues:{outbox:0,fileSync:0,capture:0,queuedBytes:0},projects:[]}]}]});
+      if (path === '/api/agent-projects') return response({ projects:[], workspaces:[] });
       if (path === '/api/proposals' || path === '/api/audit' || path === '/api/workspaces') return response([]);
       return response({});
     };

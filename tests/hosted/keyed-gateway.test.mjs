@@ -99,7 +99,7 @@ test('ChatGPT defaults to personal, resolves readable names, and rejects scope o
   const sameWorkspaceObject = await call(11, 'engram_get', { workspace: 'alpha', objectId: 'alpha-object' });
   assert.equal(sameWorkspaceObject.result.isError, undefined);
   const otherWorkspaceObject = await call(12, 'engram_get', { workspace: 'alpha', objectId: 'beta-object' });
-  assert.equal(otherWorkspaceObject.result.content[0].text, 'Workspace not found.');
+  assert.equal(otherWorkspaceObject.result.content[0].text, 'Workspace not found. That object belongs to the beta memory space: pass workspace beta, or omit workspace for engram_get.', 'an exposed workspace name is offered as a hint');
   // No workspace named: the object's own workspace is found, but only among the names the gateway exposes.
   assert.equal((await call(30, 'engram_get', { objectId: 'alpha-object' })).result.isError, undefined, 'a get without workspace resolves alpha');
   assert.equal((await call(31, 'engram_get', { objectId: 'beta-object' })).result.isError, undefined, 'a get without workspace resolves beta');
@@ -188,4 +188,12 @@ test('keyed gateway refuses non-loopback bind unless inbound auth is configured'
   const script = fileURLToPath(new URL('../../scripts/hosted/keyed-gateway.mjs', import.meta.url));
   const child = spawn(process.execPath, [script], { stdio: ['ignore', 'ignore', 'pipe'], env: { ...process.env, GATEWAY_BIND: '0.0.0.0', GATEWAY_WORKSPACES: JSON.stringify([{ name: 'alpha', tokenEnv: 'ENGRAM_TOKEN_ALPHA', scope: { type: 'workspace', workspaceId: 'alpha' } }]), ENGRAM_TOKEN_ALPHA: 'engram_fixture_gateway_token_never_logged' } });
   let stderr = ''; child.stderr.on('data', chunk => { stderr += chunk.toString(); }); const [code] = await once(child, 'exit'); assert.notEqual(code, 0); assert.match(stderr, /Non-loopback GATEWAY_BIND requires/);
+});
+
+test('tool descriptions tell ChatGPT how to reach the wiki: workspace wiki, no separate wiki tool, confirm before writing', async () => {
+  const text = await (await import('node:fs/promises')).readFile(new URL('../../scripts/hosted/keyed-gateway.mjs', import.meta.url), 'utf8');
+  assert.match(text, /reserved workspace name wiki: pass workspace wiki to engram_search or engram_get/);
+  assert.match(text, /there is no separate wiki tool/);
+  assert.match(text, /confirmation first/);
+  assert.match(text, /Reserved names: profile, user-insight and wiki/);
 });

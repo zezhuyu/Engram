@@ -22,15 +22,28 @@ function serverLauncherBody() {
     'NODE="$BACKEND/runtime/bin/node"',
     'case "${ENGRAM_DASHBOARD:-on}" in off|0|false|no) exec "$NODE" "$BACKEND/app/bin/mdb-mcp.js" ;; esac',
     'DASHBOARD_NOTE="${ENGRAM_DASHBOARD_NOTE:-$HOME/.config/engram/dashboard.txt}"',
+    // A dashboard left behind by an earlier worker (parent 1) keeps the port and serves stale state; only that exact case is cleared.
+    'DASH_PORT="${ENGRAM_DASHBOARD_PORT:-4871}"',
+    'STALE="$(/usr/sbin/lsof -nP -iTCP:"$DASH_PORT" -sTCP:LISTEN -t 2>/dev/null | head -n 1 || true)"',
+    'if [ -n "$STALE" ] && [ "$(/bin/ps -o ppid= -p "$STALE" 2>/dev/null | tr -d \' \')" = "1" ]; then case "$(/bin/ps -o command= -p "$STALE" 2>/dev/null)" in *"mdb.js dashboard"*) kill "$STALE" 2>/dev/null || true; sleep 1 ;; esac; fi',
+    // The Dream worker runs and stops with this worker. Only an installed login agent is touched, so a test or manual run with another HOME never reaches launchd.
+    'LCTL="${ENGRAM_LAUNCHCTL:-/bin/launchctl}"',
+    'HELPER=dev.engram.intelligence-worker',
+    'HELPER_PLIST="$HOME/Library/LaunchAgents/$HELPER.plist"',
+    'HELPER_DOMAIN="gui/$(/usr/bin/id -u)"',
+    'helper_enabled() { [ "${ENGRAM_MANAGE_HELPERS:-on}" = on ] && [ -f "$HELPER_PLIST" ]; }',
+    'helper_up() { if helper_enabled; then "$LCTL" print "$HELPER_DOMAIN/$HELPER" >/dev/null 2>&1 || "$LCTL" bootstrap "$HELPER_DOMAIN" "$HELPER_PLIST" >/dev/null 2>&1 || true; fi; }',
+    'helper_down() { if helper_enabled; then "$LCTL" bootout "$HELPER_DOMAIN/$HELPER" >/dev/null 2>&1 || true; fi; }',
     '( umask 077; while :; do mkdir -p "$(dirname "$DASHBOARD_NOTE")"; : > "$DASHBOARD_NOTE"; chmod 600 "$DASHBOARD_NOTE"; "$NODE" "$BACKEND/app/bin/mdb.js" dashboard --host "${ENGRAM_DASHBOARD_HOST:-127.0.0.1}" --port "${ENGRAM_DASHBOARD_PORT:-4871}" > "$DASHBOARD_NOTE" 2>&1; sleep 10; done ) &',
     'DASH=$!',
     'MCP=""',
     // set -e is active: every step must tolerate an already-exited process or the dashboard loop is left running.
-    'cleanup() { pkill -P "$DASH" 2>/dev/null || true; kill "$DASH" 2>/dev/null || true; if [ -n "$MCP" ]; then kill "$MCP" 2>/dev/null || true; fi; }',
+    'cleanup() { pkill -P "$DASH" 2>/dev/null || true; kill "$DASH" 2>/dev/null || true; if [ -n "$MCP" ]; then kill "$MCP" 2>/dev/null || true; fi; helper_down; }',
     "trap 'cleanup; exit 0' TERM INT",
     'trap cleanup EXIT',
     '"$NODE" "$BACKEND/app/bin/mdb-mcp.js" &',
     'MCP=$!',
+    'helper_up',
     'wait "$MCP"',
     ''
   ].join('\n');

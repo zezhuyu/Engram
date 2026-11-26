@@ -6,6 +6,7 @@ const screens = [
     ['knowledge', 'Knowledge', '', 'Memory'],
     ['chat', 'Wiki chat', '', 'Memory'],
     ['workspaces', 'Workspaces', '', 'Memory'],
+    ['projects', 'Projects', '', 'Memory'],
     ['wiki-review', 'Wiki review', '', 'Memory'],
     ['dream', 'Dream & wiki', '', 'Learning'],
     ['profile-domains', 'Profile domains', '', 'Learning'],
@@ -21,13 +22,13 @@ function reauthRequired(path) {
     return path === '/api/settings/model-secret' || /^\/api\/connectors\/(?:openai\/(?:start|stop|restart)|claude\/(?:local\/apply|web\/rotate-key|web\/key)|anthropic-tunnel\/(?:certs|up|down))$/.test(path);
 }
 const hashParams = new URLSearchParams(location.hash.slice(1));
-let token = hashParams.get('t') || '', sessionMode = false, passwordSet = false, clientMode = false, status = null, settings = null, page = 'overview', paused = false, timer = 0, backoff = 10000, changed = new Map(), preview = null, modelDetection = null;
+let token = hashParams.get('t') || '', sessionMode = false, passwordSet = false, clientMode = false, limitedRemote = false, status = null, settings = null, page = 'overview', paused = false, timer = 0, backoff = 10000, changed = new Map(), preview = null, modelDetection = null;
 // The one-time setup token is read once and removed from the address bar; ordinary screen links (#dream) are kept.
 if (token)
     history.replaceState(null, '', location.pathname + location.search);
 
 async function render(force = false, poll = false) {
-    if (!force && ['knowledge', 'chat', 'workspaces', 'wiki-review'].includes(page) && content.childElementCount)
+    if (!force && ['knowledge', 'chat', 'workspaces', 'wiki-review', 'projects'].includes(page) && content.childElementCount)
         return;
     if (!status) {
         content.replaceChildren(pageHeader(screens.find(item => item[0] === page)?.[1] ?? 'Overview', 'Connecting to your local vault…'), node('div', 'skeleton'));
@@ -49,6 +50,9 @@ async function render(force = false, poll = false) {
             break;
         case 'workspaces':
             await workspacesPage();
+            return;
+        case 'projects':
+            await projectsPage();
             return;
         case 'wiki-review':
             await wikiReviewPage();

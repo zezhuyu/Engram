@@ -89,9 +89,8 @@ async function cachedProjectsPage() {
     for (const replica of data.replicas || []) {
         status.append(node('h3', '', String(replica.replicaId) + ' · ' + String(replica.state)));
         const table = node('div', 'metric-list');
-        for (const [key, value] of Object.entries(replica.status || {}))
-            if (!['conflicts', 'workspaces'].includes(key))
-                table.append(node('dt', '', key), node('dd', '', safe(value)));
+        for (const [label, text] of replicaStatusRows(replica.status || {}))
+            table.append(node('dt', '', label), node('dd', '', text));
         status.append(table);
     }
     wrap.append(status);
@@ -345,8 +344,58 @@ async function thisDevicePage() {
     const capture = data.user?.paused ? 'Paused' : data.user?.captureConsent ? 'On' : 'Off';
     strip.append(statCell('Capture', capture, data.user?.captureMode || 'not configured', capture === 'On' ? 'ok' : 'attention'), statCell('Outbox', fmt(queued), queued ? 'oldest ' + safe(data.outbox?.oldest) : 'nothing waiting', queued ? 'attention' : 'ok'), statCell('Conflicts', fmt(data.outbox?.conflicts ?? 0), 'rejected ' + fmt(data.outbox?.rejected ?? 0), Number(data.outbox?.conflicts ?? 0) ? 'attention' : 'ok'), statCell('Remote spool', fmt(data.spool?.queued ?? 0), 'queued captures', Number(data.spool?.queued ?? 0) ? 'attention' : 'ok'));
     area.append(strip);
-    area.append(metricPanel('Capture', [['Workspace', data.user?.workspaceId], ['Principal', data.user?.principalId], ['Hosts', (data.user?.hosts || []).join(', ')], ['Server', data.serverHost], ['Include projects', (data.user?.includeProjects || []).join(', ') || 'All'], ['Exclude projects', (data.user?.excludeProjects || []).join(', ') || 'None'], ['Last drain', data.outbox?.lastDrain ?? 'Not recorded']]), metricPanel('Projects on this device', [['Trusted paths', (data.projects?.trusted || []).join(', ') || 'None recorded'], ['Bound paths', (data.projects?.bound || []).join(', ') || 'None configured']]), metricPanel('Runtime', [['Outbox service', safe(data.service)], ['Dashboard service', safe(data.service?.clientDashboard)], ['Dashboard listener', (data.dashboard?.host || '127.0.0.1') + ':' + data.dashboard?.port], ['Token file', data.tokenFile?.present ? (data.tokenFile?.modeOk ? 'Present, private' : 'Present, unsafe permissions') : 'Missing'], ['Versions', 'Engram ' + safe(data.versions?.engram) + ' · Node ' + safe(data.versions?.node)]]));
+    area.append(metricPanel('Capture', [['Workspace', data.user?.workspaceId], ['Principal', data.user?.principalId], ['Hosts', (data.user?.hosts || []).join(', ')], ['Server', data.serverHost], ['Include projects', (data.user?.includeProjects || []).join(', ') || 'All'], ['Exclude projects', (data.user?.excludeProjects || []).join(', ') || 'None'], ['Last drain', data.outbox?.lastDrain ?? 'Not recorded']]), metricPanel('Projects on this device', [['Trusted paths', (data.projects?.trusted || []).join(', ') || 'None recorded'], ['Bound paths', (data.projects?.bound || []).join(', ') || 'None configured']]), metricPanel('Runtime', [['Outbox service', serviceLine(data.service)], ['Dashboard service', serviceLine(data.service?.clientDashboard)], ['Replica sync', serviceLine(data.service?.replicaSync)], ['Dashboard listener', (data.dashboard?.host || '127.0.0.1') + ':' + data.dashboard?.port], ['Token file', data.tokenFile?.present ? (data.tokenFile?.modeOk ? 'Present, private' : 'Present, unsafe permissions') : 'Missing'], ['Versions', 'Engram ' + safe(data.versions?.engram) + ' · Node ' + safe(data.versions?.node)]]));
     return area;
+}
+/** One readable line for a background service status object; never the raw launchctl output. */
+function serviceLine(svc) {
+    if (!svc || typeof svc !== 'object')
+        return 'Not available';
+    const state = svc.running ? 'Running' : svc.loaded ? 'Loaded, not running' : svc.installed ? 'Installed, not loaded' : 'Not installed';
+    const parts = [state];
+    if (svc.running && svc.pid)
+        parts.push('PID ' + svc.pid);
+    if (svc.port)
+        parts.push((svc.host || '127.0.0.1') + ':' + svc.port);
+    if (svc.lastExit !== null && svc.lastExit !== undefined && svc.lastExit !== 0)
+        parts.push('last exit ' + svc.lastExit);
+    return parts.join(' · ');
+}
+function bytesLabel(value) {
+    if (typeof value !== 'number' || !Number.isFinite(value) || value < 0)
+        return '—';
+    const units = ['B', 'KB', 'MB', 'GB', 'TB'];
+    let size = value, unit = 0;
+    while (size >= 1024 && unit < units.length - 1) {
+        size /= 1024;
+        unit++;
+    }
+    return (unit === 0 || size >= 10 ? Math.round(size) : Math.round(size * 10) / 10) + ' ' + units[unit];
+}
+function whenLabel(iso) {
+    if (!iso || Number.isNaN(Date.parse(iso)))
+        return '—';
+    return new Date(iso).toLocaleString() + ' (' + relativeLabel(iso) + ')';
+}
+function replicaStatusRows(status) {
+    const quotas = status.quotas || {}, blobs = status.blobs || {}, rows = [];
+    const stateText = status.state ? String(status.state).charAt(0).toUpperCase() + String(status.state).slice(1) : '—';
+    rows.push(['Sync state', stateText], ['Sync service', status.daemonRunning ? 'Running' + (status.pid ? ' (process ' + status.pid + ')' : '') : 'Stopped']);
+    rows.push(['Last contact with server', whenLabel(status.lastContactAt)], ['Last download', whenLabel(status.lastPullAt)], ['Last upload', whenLabel(status.lastPushAt)]);
+    rows.push(['Waiting to upload', fmt(status.pendingPush ?? 0)], ['Out of sync', fmt(status.diverged ?? 0)], ['Deferred', fmt(status.deferred ?? 0)], ['Held back', fmt(status.held ?? 0)]);
+    rows.push(['Pending changes', fmt(quotas.pendingOps ?? 0) + ' of ' + fmt(quotas.maxPendingOps) + ' · ' + bytesLabel(quotas.pendingBytes ?? 0) + ' of ' + bytesLabel(quotas.maxPendingBytes)]);
+    rows.push(['Local storage limit', bytesLabel(quotas.maxReplicaBytes)], ['Largest file allowed', bytesLabel(quotas.maxBlobBytes)]);
+    rows.push(['Files', fmt(blobs.local ?? 0) + ' stored here · ' + fmt(blobs.remote ?? 0) + ' on the server only · ' + fmt(blobs.tooLarge ?? 0) + ' too large to copy']);
+    rows.push(['Profile snapshot', status.profileSnapshotAt ? whenLabel(status.profileSnapshotAt) : '—']);
+    const workspaces = status.workspaceStatus || status.workspaces || [];
+    rows.push(['Workspaces', Array.isArray(workspaces) && workspaces.length ? workspaces.map(item => String(item.workspaceId || item.id || item.name || item)).join(', ') : 'None enrolled yet']);
+    rows.push(['Last error', status.lastError ? String(status.lastError) : 'None']);
+    if (status.backoffMs)
+        rows.push(['Retrying in', formatDuration(status.backoffMs)]);
+    if (status.nextAttemptAt)
+        rows.push(['Next attempt', whenLabel(status.nextAttemptAt)]);
+    rows.push(['Service started', whenLabel(status.startedAt)], ['Status updated', whenLabel(status.updatedAt)]);
+    return rows;
 }
 async function clientWorkspacesPage() { const area = node('div'); area.setAttribute('data-connector-live', 'true'); area.append(pageHeader('Workspaces', 'All workspaces known to this device, including server access, trusted folders, cached context, queued writes and replicas.')); let data; try {
     data = await api('/api/client/workspaces');

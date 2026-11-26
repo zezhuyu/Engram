@@ -166,3 +166,27 @@ test('native packaging fixture creates both signed app bundles and directly moun
     }
   } finally { await rm(root, { recursive: true, force: true }); }
 });
+
+test('server worker starts the Dream worker agent with itself and stops it on termination, only when that login agent is installed', macOnly, async () => {
+  for (const installed of [true, false]) {
+    const f = await fixture('server', '');
+    try {
+      const node = join(f.root, 'App/Contents/Resources/backend/runtime/bin/node');
+      await writeFile(node, '#!/bin/sh\ncase "$*" in *dashboard*) exec sleep 30;; *) exec sleep 30;; esac\n', { mode: 0o755 });
+      const calls = join(f.root, 'launchctl.calls');
+      const fake = join(f.root, 'fake-launchctl');
+      await writeFile(fake, '#!/bin/sh\nprintf "%s\\n" "$*" >> "$CALLS"\ncase "$1" in print) exit 1;; esac\nexit 0\n', { mode: 0o755 });
+      if (installed) { await mkdir(join(f.home, 'Library/LaunchAgents'), { recursive: true }); await writeFile(join(f.home, 'Library/LaunchAgents/dev.engram.intelligence-worker.plist'), '<plist/>'); }
+      const child = spawn('/bin/sh', [f.launch], { env: { ...f.env, CALLS: calls, ENGRAM_LAUNCHCTL: fake, ENGRAM_DASHBOARD_PORT: '48731' }, stdio: 'ignore' });
+      const read = async () => readFile(calls, 'utf8').catch(() => '');
+      if (installed) for (let i = 0; i < 40 && !/bootstrap/.test(await read()); i++) await new Promise(r => setTimeout(r, 100));
+      else await new Promise(r => setTimeout(r, 1200));
+      const exited = new Promise(r => child.once('exit', r));
+      child.kill('SIGTERM'); await exited;
+      await new Promise(r => setTimeout(r, 300));
+      const seen = await read();
+      if (installed) { assert.match(seen, /bootstrap gui\/\d+ .*dev\.engram\.intelligence-worker\.plist/); assert.match(seen, /bootout gui\/\d+\/dev\.engram\.intelligence-worker/); }
+      else assert.equal(seen, '', 'without the installed login agent launchd is never touched');
+    } finally { await rm(f.root, { recursive: true, force: true }); }
+  }
+});

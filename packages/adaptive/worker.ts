@@ -45,9 +45,15 @@ export class MicroTrigger {
     // its outcome/cursor. Recover that exact bounded range instead of
     // enqueueing a second job that would select the next clusters in the same
     // range and exceed the original micro batch.
-    const completedJob = (await engine.jobs()).filter(job => job.kind === 'dream' && job.input.trigger === 'micro' && job.input.range?.[0] === from && job.input.range?.[1] === to && ['complete', 'dead_letter'].includes(job.status)).at(-1);
+    const completedJob = (await engine.jobs()).filter(job => job.kind === 'dream' && job.input.trigger === 'micro' && job.input.range?.[0] === from && job.input.range?.[1] === to && ['complete', 'dead_letter', 'dismissed'].includes(job.status)).at(-1);
     const recoverCompleted = async (job: NonNullable<typeof completedJob>): Promise<string> => {
       const events = await this.store.events(500);
+      if (job.status === 'dismissed') {
+        if (!events.some(event => event.type === 'dream_skipped' && event.trigger === 'micro' && event.fromSequence === from && event.toSequence === to && event.reason === 'JOB_DISMISSED' && (!event.jobId || event.jobId === job.id)))
+          await this.store.appendEvent({ type: 'dream_skipped', ...ids, jobId: job.id, reason: 'JOB_DISMISSED' });
+        await this.store.advanceCursors(c => { c.micro = Math.max(c.micro ?? 0, to); });
+        return 'dismissed';
+      }
       const started = events.filter(event => event.type === 'dream_started' && event.trigger === 'micro' && event.fromSequence === from && event.toSequence === to && (!event.jobId || event.jobId === job.id)).at(-1);
       const runId = started?.runId ?? randomUUID();
       const terminalType = job.status === 'complete' ? 'dream_completed' : 'dream_dead_letter';
@@ -74,7 +80,7 @@ export class MicroTrigger {
     const runId = randomUUID(); const startedAt = Date.now();
     await this.hooks.beforeEnqueue?.(engine, jobInput);
     const job = await engine.enqueue('dream', jobInput); // a bounded micro range remains idempotent after job completion
-    if (job.status === 'complete' || job.status === 'dead_letter') return recoverCompleted(job);
+    if (job.status === 'complete' || job.status === 'dead_letter' || job.status === 'dismissed') return recoverCompleted(job);
     const runIds = { runId, jobId: job.id, ...ids };
     await this.store.appendEvent({ type: 'dream_scheduled', ...runIds }); await this.store.appendEvent({ type: 'dream_claimed', ...runIds }); await this.store.appendEvent({ type: 'dream_started', ...runIds });
     await engine.run({ jobId: job.id, limit: 1, ...(signal ? { signal } : {}) });

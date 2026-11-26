@@ -958,6 +958,55 @@ export async function createDashboardServer(options: DashboardOptions): Promise<
     }
     if (req.method === 'GET' && path === '/api/audit') return send(res, 200, await readAudit(options.engram.vault.root));
     const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+    const agentProjectsRoute = path === '/api/agent-projects' || path.startsWith('/api/agent-projects/');
+    if (agentProjectsRoute) {
+      if (clientMode) return fail(res, 404, 'NOT_FOUND', 'Projects are available only in the server dashboard');
+      if (!options.engram.vault.actor.permissions.includes('*')) return fail(res, 403, 'FORBIDDEN', 'Owner access is required');
+      const registry = options.engram.agentProjects;
+      try {
+        if (req.method === 'GET' && path === '/api/agent-projects') {
+          const projects = await registry.list();
+          const pendingCounts = new Map<string, number>();
+          // Metadata reads are capped so a large vault cannot make this dashboard endpoint unbounded.
+          const query = await options.engram.queries.run({
+            version: 1, from: 'documents', scope: { workspace: 'personal', includeShared: false },
+            where: { op: 'and', args: [
+              { op: 'eq', field: 'meta.routingState', value: 'pending' },
+              { op: 'exists', field: 'meta.projectKey' }
+            ] },
+            pipe: [{ op: 'group', fields: ['meta.projectKey'], aggregates: { count: { op: 'count' } } }],
+            limit: 2000
+          }, { maxDocuments: 10_000, maxRows: 2_000, deadlineMs: 2_000 });
+          for (const row of query.rows as Array<Record<string, unknown>>) {
+            const key = typeof row['meta.projectKey'] === 'string' ? row['meta.projectKey'] : typeof row.meta === 'string' ? row.meta : undefined;
+            const count = Number(row.count ?? row['count']);
+            if (key && Number.isSafeInteger(count) && count > 0) pendingCounts.set(key, count);
+          }
+          return send(res, 200, { projects: projects.map(project => ({ ...project, pendingEventCount: pendingCounts.get(project.key) ?? 0 })), workspaces: await options.engram.listWorkspaces() });
+        }
+        if (req.method !== 'POST') return fail(res, 405, 'METHOD_NOT_ALLOWED', 'Method not allowed');
+        const action = /^\/api\/agent-projects\/(link|remap|unlink|ignore|backfill)$/.exec(path)?.[1];
+        if (!action) return fail(res, 404, 'NOT_FOUND', 'Not found');
+        let body: any;
+        try { body = await readBody(req); } catch (error) { const e = error as Error & { status?: number; code?: string }; return fail(res, e.status ?? 400, e.code ?? 'INVALID_REQUEST', e.message); }
+        if (!body || typeof body !== 'object' || Array.isArray(body) || typeof body.key !== 'string') return fail(res, 400, 'INVALID_INPUT', 'A project key is required');
+        if (action === 'link' || action === 'remap') {
+          if (typeof body.workspaceId !== 'string') return fail(res, 400, 'INVALID_INPUT', 'A workspace ID is required');
+          const project = action === 'link'
+            ? await registry.link(body.key, body.workspaceId, { createWorkspace: body.createWorkspace === true, description: typeof body.description === 'string' ? body.description : undefined })
+            : await registry.remap(body.key, body.workspaceId);
+          return send(res, 200, { project });
+        }
+        if (action === 'unlink') return send(res, 200, { project: await registry.unlink(body.key) });
+        if (action === 'ignore') return send(res, 200, { project: await registry.ignore(body.key) });
+        if (typeof body.apply !== 'undefined' && typeof body.apply !== 'boolean') return fail(res, 400, 'INVALID_INPUT', 'apply must be a boolean');
+        return send(res, 200, { result: await registry.moveProjectEvents(body.key, { apply: body.apply === true }) });
+      } catch (error) {
+        const e = error as Error & { code?: string };
+        const code = e.code ?? 'INTERNAL_ERROR', status = code === 'CONFLICT' ? 409 : code === 'NOT_FOUND_OR_FORBIDDEN' ? 404 : code === 'INVALID_INPUT' ? 400 : 500;
+        return fail(res, status, code, status === 500 ? 'Project request failed' : e.message);
+      }
+    }
     const docMatch = /^\/api\/documents\/([^/]+)(?:\/(history|diff|links|restore))?$/.exec(path);
     const writeRoute = req.method !== 'GET' && (path === '/api/profile/domains' || path === '/api/documents' || !!docMatch || path === '/api/workspaces' || path === '/api/wiki/proposals' || /^\/api\/proposals\/[^/]+\/review$/.test(path));
     const auditWrite = async (operation: string, body: any, work: () => Promise<unknown>, status = 200) => {

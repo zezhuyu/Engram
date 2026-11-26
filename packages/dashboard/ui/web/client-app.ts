@@ -13,7 +13,7 @@ function reauthRequired(path) {
     return path === '/api/client/server/apply';
 }
 const hashParams = new URLSearchParams(location.hash.slice(1));
-let token = hashParams.get('t') || '', sessionMode = false, passwordSet = false, clientMode = true, status = null, settings = null, page = 'this-device', paused = false, timer = 0, backoff = 10000, changed = new Map(), preview = null, replicaTick = 0;
+let token = hashParams.get('t') || '', sessionMode = false, passwordSet = false, clientMode = true, limitedRemote = false, status = null, settings = null, page = 'this-device', paused = false, timer = 0, backoff = 10000, changed = new Map(), preview = null, replicaTick = 0;
 // The one-time setup token is read once and removed from the address bar; ordinary screen links (#server) are kept.
 if (token)
     history.replaceState(null, '', location.pathname + location.search);

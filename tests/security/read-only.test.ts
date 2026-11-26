@@ -30,6 +30,9 @@ async function populate(t: Parameters<typeof disposableVault>[0], sqlite: boolea
 
 test('the classifier of read-only commands matches the commands that must not touch a vault', () => {
   for (const c of ['grep', 'search', 'get', 'context', 'query', 'verify', 'doctor', 'history', 'links', 'backlinks', 'related', 'capabilities']) assert.equal(isReadOnlyCommand(c, undefined), true, c);
+  assert.equal(isReadOnlyCommand('memory', 'project', 'list'), true);
+  assert.equal(isReadOnlyCommand('memory', 'project', 'backfill'), true);
+  assert.equal(isReadOnlyCommand('memory', 'project', 'backfill', { apply: true }), false);
   for (const [c, s] of [['put', undefined], ['patch', undefined], ['delete', undefined], ['restore', undefined], ['recover', undefined], ['query', 'save'], ['index', 'rebuild'], ['memory', 'record'], ['workspace', 'create']] as const) assert.equal(isReadOnlyCommand(c, s), false, `${c} ${s ?? ''}`);
 });
 

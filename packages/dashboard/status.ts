@@ -26,7 +26,7 @@ async function cached<T>(root: string, key: string, now: number, fn: () => Promi
   return value;
 }
 function countStatuses(jobs: Array<{ status: string }>) {
-  return Object.fromEntries(['pending', 'running', 'complete', 'blocked', 'dead_letter'].map(status => [status, jobs.filter(job => job.status === status).length]));
+  return Object.fromEntries(['pending', 'running', 'complete', 'blocked', 'failed', 'dead_letter', 'dismissed'].map(status => [status, jobs.filter(job => job.status === status).length]));
 }
 export function summarizeIndex(value: unknown): unknown {
   if (!value || typeof value !== 'object' || 'state' in value) return value;

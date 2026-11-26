@@ -22,7 +22,7 @@ import { createHttpCredential, credentialAudit, revokeHttpCredential, rotateHttp
 import { createRegistration, revokeRegistration } from '../memory/capture.js';
 import { drainRemoteCaptureSpool, queueRemoteCapture } from '../memory/remote-spool.js';
 import type { JobKind } from '../intelligence/index.js';
-import { Engram, Vault, MDBError, OWNER, resolveRoot, createAdapter, captureFromHook, readStdin, recordExplicit, drainSpool, sweepAbandoned, spoolStats, listRegistrations, type MemorySearchRequest, type MemoryEventType, type InsightCategory, recordFeedback, rateDiscovery, resetLearning, learnedParams, familyOf, type RankingLabel, staleDiscoveries, readStats, type DiscoveryOutcome, type DreamMode, createProviderFromConfig, refreshRelevance, readRanking, clearRanking, relevanceStatus, showModel, setModel, testModel, isBuiltinProvider, effectiveProvider, type ModelProvider, type Scope, type PutInput, type PatchInput, CHAT_PROVIDERS, importChatEvents, parseGenericJson, parseChatGptExport, parseChatGptZip, parseClaudeExport, parseClaudeZip, parseGeminiTakeoutActivity, parseGeminiTakeoutZip, parseGenericJsonl } from '../sdk/index.js';
+import { Engram, Vault, MDBError, OWNER, resolveRoot, createAdapter, captureFromHook, readStdin, recordExplicit, drainSpool, sweepAbandoned, spoolStats, listRegistrations, type MemorySearchRequest, type MemoryEventType, type InsightCategory, recordFeedback, rateDiscovery, resetLearning, learnedParams, familyOf, type RankingLabel, staleDiscoveries, readStats, type DiscoveryOutcome, type DreamMode, createProviderFromConfig, refreshRelevance, readRanking, clearRanking, relevanceStatus, showModel, setModel, testModel, isBuiltinProvider, effectiveProvider, type ModelProvider, type Scope, type PutInput, type PatchInput, CHAT_PROVIDERS, projectKeyOf, importChatEvents, parseGenericJson, parseChatGptExport, parseChatGptZip, parseClaudeExport, parseClaudeZip, parseGeminiTakeoutActivity, parseGeminiTakeoutZip, parseGenericJsonl } from '../sdk/index.js';
 import { wikiImport } from './wiki-import.js';
 import { wikiRetireWorkspace } from './wiki-retire.js';
 import { manageShim } from './shim.js';
@@ -48,6 +48,7 @@ service install|uninstall|status|start|stop|logs [--platform macos|linux] [--url
 shim install|status|remove [--dir PATH] [--json] [--dry-run]   manage the PATH launcher; never replaces or removes a foreign command
 service dashboard-url [--role client|server]   print the safe local dashboard URL and first-time setup state as JSON
     search | grep | context | get | history | put | patch | workspace list|create | collection list | memory recent|timeline|search|get | chat account|project|import|list|get|search | insight search | capabilities
+memory project list | observe NAME [--host H] [--cwd-hash H] | link KEY --workspace W [--create-workspace] | remap KEY --workspace W | unlink KEY | ignore KEY | backfill KEY [--apply] [--limit N]
 chat account register|revoke|list --provider chatgpt|claude|gemini|generic --account ID [--label LABEL]
 chat client register --provider P --account A --principal ACTOR --consent   owner-consented Engram-controlled two-way chat capture
 chat project create|link --provider P --account A --project ID --workspace W [--name N] | remap|unlink --expected-version N | list|resolve
@@ -101,7 +102,7 @@ intelligence schedule status|configure|pause|resume|tick|worker|service launchd|
 intelligence cycles list | cycles show ID
 workspace daily list --workspace ID [--from DATE --to DATE] | daily show --workspace ID --date YYYY-MM-DD | changes --workspace ID --since DATE
 dream rate ID --label useful|not_useful|duplicate|incorrect|needs_evidence --note T [--origin real-user|validated-evidence|synthetic|simulated-reviewer] | dream learning status [--as-of-version N] | dream learning reset --note T | dream run [--mode micro|deep|strategic] [--background] | dream feedback ID --outcome tested|validated|rejected|superseded --note T [--by user|experiment --evidence URI@REV] | dream status | dream list [--status S]
-jobs status | index status|rebuild|sync|verify
+jobs status | retry JOB_ID [--run] | dismiss JOB_ID [--note TEXT] | index status|rebuild|sync|verify
 query --json '{AST}' | --file F [--format table|json|jsonl|text] [--explain] | query save NAME --scope S --file F | query capabilities
 cat ID | grep PATTERN --path ID | head|tail -n N | cut -c R | sed SCRIPT | trim | split -d D | replace A B | uniq | distinct | sort --by f:desc | select|pluck|count|sum|avg|min|max   (stream aliases read JSONL from stdin)
 embed status | sync [--max-objects N] | clear | model preview|download|status|remove|test [--yes] (explicit local bge-m3 management)
@@ -126,7 +127,7 @@ No configured model means deterministic maintenance only. No implicit downloads 
 type Flags = Record<string, string | boolean>;
 function parse(argv: string[]): { args: string[]; flags: Flags } {
   const args: string[] = [], flags: Flags = {};
-const switches = new Set(['local', 'enable', 'disable', 'json', 'help', 'no-sqlite', 'postgres', 'project', 'file-sync-consent', 'offline-buffer', 'no-local-mcp', 'no-profile-in-files', 'profile-in-files', 'no-instructions', 'trust-codex-hooks', 'approve-engram-tools', 'yes', 'force', 'purge-local', 'take-server', 'take-local', 'once', 'hook', 'user', 'agent', 'show', 'report', 'pause', 'resume', 'uninstall', 'no-probe', 'remote', 'allow-remote', 'allow-network', 'allow-private-to-remote', 'no-check', 'regex', 'case-sensitive', 'allow-fallback', 'include-history', 'review', 'reviewed', 'consent', 'dry-run', 'into-wiki-verified', 'allow-leftovers', 'allow-root', 'propose', 'quiet', 'sensitive', 'confirm-sensitive', 'confirm-hypothesis', 'explain', 'meta', 'coerce', 'no-shared', 'allow-cursor-drift', 'stdin', 'first', 'all', 'open', 'client', 'reset-password', 'discover', 'recheck']);
+const switches = new Set(['local', 'enable', 'disable', 'json', 'help', 'no-sqlite', 'postgres', 'project', 'file-sync-consent', 'offline-buffer', 'no-local-mcp', 'no-profile-in-files', 'profile-in-files', 'no-instructions', 'trust-codex-hooks', 'approve-engram-tools', 'yes', 'force', 'purge-local', 'take-server', 'take-local', 'once', 'hook', 'user', 'agent', 'show', 'report', 'pause', 'resume', 'uninstall', 'no-probe', 'remote', 'allow-remote', 'allow-network', 'allow-private-to-remote', 'no-check', 'regex', 'case-sensitive', 'allow-fallback', 'include-history', 'review', 'reviewed', 'consent', 'dry-run', 'apply', 'run', 'into-wiki-verified', 'allow-leftovers', 'allow-root', 'propose', 'quiet', 'sensitive', 'confirm-sensitive', 'confirm-hypothesis', 'explain', 'meta', 'coerce', 'no-shared', 'allow-cursor-drift', 'stdin', 'first', 'all', 'open', 'client', 'reset-password', 'discover', 'recheck', 'create-workspace']);
   for (let i = 0; i < argv.length; i++) {
     const token = argv[i]!;
     if (token === '--') { args.push(...argv.slice(i + 1)); break; }
@@ -149,7 +150,7 @@ function origin(flags: Flags): 'real-user' | 'validated-evidence' | 'synthetic' 
 function number(flags: Flags, name: string): number | undefined { const value = text(flags, name); if (value === undefined) return undefined; const n = Number(value); if (!Number.isSafeInteger(n) || n < 1) throw new MDBError('INVALID_ARGUMENT', `--${name} must be a positive integer`); return n; }
 const list = (flags: Flags, name: string): string[] | undefined => text(flags, name)?.split(',').map(s => s.trim()).filter(Boolean);
 /** `mdb memory ...`: passive capture hook, spool draining, adapters, and on-demand recall. */
-async function memoryCommand(client: Engram, root: string, sub: string | undefined, third: string | undefined, flags: Flags): Promise<unknown> {
+async function memoryCommand(client: Engram, root: string, sub: string | undefined, third: string | undefined, fourth: string | undefined, flags: Flags): Promise<unknown> {
   if (process.env.MDB_BACKGROUND_PIPELINE === '1' && ['capture', 'context', 'handoff-check'].includes(sub ?? '')) return '';
   if (sub === 'capture') { // lifecycle hook: silent, fail-open, never touches the vault or a model
     try {
@@ -162,6 +163,28 @@ async function memoryCommand(client: Engram, root: string, sub: string | undefin
       } else await captureFromHook({ root, host: required(text(flags, 'host'), '--host'), registrationId: required(text(flags, 'registration'), '--registration') }, input);
     } catch { /* the host must never be affected */ }
     return '';
+  }
+  if (sub === 'project') {
+    const registry = client.agentProjects, action = third;
+    if (action === 'list') return registry.list();
+    if (action === 'observe') {
+      await registry.ensureRegistry();
+      const displayName = required(fourth, 'project name');
+      return registry.observe(projectKeyOf(displayName), { displayName, ...(text(flags, 'host') ? { host: text(flags, 'host')! } : {}), ...(text(flags, 'cwd-hash') ? { cwdHash: text(flags, 'cwd-hash')! } : {}) });
+    }
+    await registry.ensureRegistry();
+    const key = required(fourth, 'project key');
+    if (action === 'link') {
+      const linked = await registry.link(key, required(text(flags, 'workspace'), '--workspace'), { ...(flags['create-workspace'] === true ? { createWorkspace: true } : {}), ...(text(flags, 'description') ? { description: text(flags, 'description')! } : {}) });
+      const preview = await registry.moveProjectEvents(key);
+      process.stderr.write(`Backfill preview: ${preview.planned} planned, ${preview.skippedAlreadyMoved} already moved, ${preview.errors.length} errors. Run 'mdb memory project backfill ${key} --apply' to move them.\n`);
+      return linked;
+    }
+    if (action === 'remap') return registry.remap(key, required(text(flags, 'workspace'), '--workspace'));
+    if (action === 'unlink') return registry.unlink(key);
+    if (action === 'ignore') return registry.ignore(key);
+    if (action === 'backfill') return registry.moveProjectEvents(key, { apply: flags.apply === true, ...(number(flags, 'limit') ? { limit: number(flags, 'limit')! } : {}) });
+    throw new MDBError('INVALID_ARGUMENT', 'usage: mdb memory project list|observe NAME|link KEY --workspace W|remap KEY --workspace W|unlink KEY|ignore KEY|backfill KEY [--apply] [--limit N]');
   }
   if (sub === 'context') { // SessionStart hook: prints host injection output only; silent and fail-open
     try { const result = await runContextHook({ host: required(text(flags, 'host'), '--host'), stdin: await readStdin(), ...(text(flags, 'project-root') ? { projectRoot: text(flags, 'project-root')! } : {}), ...(flags.user ? { user: true } : {}), ...(text(flags, 'root') ? { root: text(flags, 'root')! } : {}), ...(text(flags, 'format') ? { format: text(flags, 'format') as 'claude' | 'text' } : {}) }); return result.output; }
@@ -318,7 +341,7 @@ function summarizeRun(r: { cycle?: { id: string; state: string; watermark: numbe
 /** Commands that never change the vault: they must not record activity either (a read leaves the vault byte-identical). */
 const READ_ONLY_COMMANDS = new Set(['doctor', 'verify', 'get', 'history', 'diff', 'grep', 'search', 'context', 'links', 'backlinks', 'related', 'query', 'capabilities', 'insight', 'storage', 'dashboard']);
 const READ_ONLY_SUBCOMMANDS: Record<string, string[]> = { model: ['show', 'test'], wiki: ['lint', 'proposals'], intelligence: ['proposals'], workspace: ['list', 'info', 'daily', 'changes'], collection: ['list', 'info'], credential: ['audit'], profile: ['show', 'proposals'], jobs: ['status'], index: ['status', 'verify'], memory: ['recent', 'timeline', 'range', 'search', 'grep', 'get', 'status', 'capabilities', 'adapter'], embed: ['status'], skills: ['list', 'show'] };
-export function isReadOnlyCommand(command: string | undefined, sub: string | undefined, third?: string): boolean { if (!command) return true; if (command === 'wiki' && sub === 'import') return third === 'verify'; if (command === 'query') return sub !== 'save'; if (command === 'memory' && sub === 'adapter') return true; if (command === 'chat') return ['list', 'get', 'search'].includes(sub ?? '') || (sub === 'project' && ['list', 'resolve'].includes(third ?? '')) || (sub === 'account' && third === 'list') || (sub === 'import' && ['preview', 'status'].includes(third ?? '')); return READ_ONLY_COMMANDS.has(command) || (READ_ONLY_SUBCOMMANDS[command]?.includes(sub ?? '') ?? false); }
+export function isReadOnlyCommand(command: string | undefined, sub: string | undefined, third?: string, flags?: Flags): boolean { if (!command) return true; if (command === 'wiki' && sub === 'import') return third === 'verify'; if (command === 'query') return sub !== 'save'; if (command === 'memory' && sub === 'adapter') return true; if (command === 'memory' && sub === 'project') return third === 'list' || (third === 'backfill' && flags?.apply !== true); if (command === 'chat') return ['list', 'get', 'search'].includes(sub ?? '') || (sub === 'project' && ['list', 'resolve'].includes(third ?? '')) || (sub === 'account' && third === 'list') || (sub === 'import' && ['preview', 'status'].includes(third ?? '')); return READ_ONLY_COMMANDS.has(command) || (READ_ONLY_SUBCOMMANDS[command]?.includes(sub ?? '') ?? false); }
 export async function execute(argv: string[]): Promise<unknown> {
   const { args, flags } = parse(argv);
   const [command, sub, third, fourth] = args;
@@ -411,10 +434,11 @@ export async function execute(argv: string[]): Promise<unknown> {
   }
   // Remote mode: a client machine runs the same commands against the server (see cli/remote.ts). --root or --local keeps a command on a local vault.
   if (command === 'wiki' && ['import', 'retire-workspace'].includes(sub ?? '') && (flags.server || flags['token-env'] || (process.env.ENGRAM_URL && !flags.root && !flags.local))) throw new MDBError('NOT_FOUND_OR_FORBIDDEN', 'wiki migration tools are owner-CLI only and require a local vault');
+  if (command === 'jobs' && ['retry', 'dismiss'].includes(sub ?? '') && (flags.server || flags['token-env'] || (process.env.ENGRAM_URL && !flags.root && !flags.local))) throw new MDBError('NOT_FOUND_OR_FORBIDDEN', 'job retry and dismissal are owner-CLI only and require a local vault');
   if (usesServer(command, sub)) { const target = await remoteTarget(flags); if (target) return runRemote(target, args, flags); }
   const explicitRemote=!!(text(flags,'server')||text(flags,'mcp-url')||process.env.ENGRAM_URL);const trustedProject=!(flags.root||flags.local||explicitRemote)?await findTrustedBinding(process.cwd()).catch(()=>undefined):undefined;const replicaStore=trustedProject?.trusted&&trustedProject.binding.mode==='replica'&&trustedProject.binding.replicaId?(await import('../replication/client.js')).openReplica(trustedProject.binding.replicaId).then(x=>x.store):undefined;const selectedReplica=replicaStore?await replicaStore:undefined;
   const root = selectedReplica?.vault.root ?? resolveRoot(command === 'project' && sub === 'unbind' ? undefined : text(flags, 'root'));
-  const provider=(['intelligence', 'dream', 'profile'].includes(command) || (command === 'model' && sub === 'test') || (command === 'project' && sub === 'relevance' && third === 'refresh')) ? await configuredProvider(root) : undefined;
+  const provider=(['intelligence', 'dream', 'profile'].includes(command) || (command === 'jobs' && sub === 'retry' && flags.run === true) || (command === 'model' && sub === 'test') || (command === 'project' && sub === 'relevance' && third === 'refresh')) ? await configuredProvider(root) : undefined;
   const client = selectedReplica ? new Engram(root,selectedReplica.vault.actor,provider,{vault:selectedReplica.vault}) : new Engram(root, OWNER, provider);
   if (STREAM_COMMANDS.has(command)) return queryCommand(argv, client, root); // typed query AST and stream aliases (packages/cli/query.ts)
   if (command === 'grep' && (flags.path || flags.stdin)) return lineGrep(argv, client);
@@ -695,7 +719,7 @@ export async function execute(argv: string[]): Promise<unknown> {
       if (sub === 'status') return { stats: await readStats(client.vault), stale: await staleDiscoveries(client.vault), jobs: (await engine.jobs()).filter(j => j.kind === 'dream').map(j => ({ id: j.id, status: j.status, mode: j.input.mode ?? 'micro', error: j.error, trace: j.trace })) };
       if (sub === 'list') { const docs = (await client.listDocuments()).filter(d => d.kind === 'discovery' && (!text(flags, 'status') || d.status === text(flags, 'status'))); return docs.map(d => ({ id: d.id, title: d.title, status: d.status, mode: d.metadata.mode, subtype: d.metadata.subtype, novelty: d.metadata.novelty, critic: d.metadata.critic })); }
       break;
-    case 'memory': return memoryCommand(client, root, sub, third, flags);
+    case 'memory': return memoryCommand(client, root, sub, third, fourth, flags);
     case 'insight': if (sub === 'search') return client.memory.insights({ ...(third ?? text(flags, 'query') ? { query: third ?? text(flags, 'query')! } : {}), ...(text(flags, 'category') ? { category: text(flags, 'category')! } : {}), ...(text(flags, 'status') ? { status: text(flags, 'status')! } : {}), ...(text(flags, 'evidence-class') ? { evidenceClass: text(flags, 'evidence-class')! } : {}), ...(number(flags, 'limit') ? { limit: number(flags, 'limit')! } : {}) }); break;
     case 'capabilities': return client.capabilities();
     case 'task': case 'note': case 'handoff': { // typed work records on a local vault (the built-in server's tools, no network); with a server target they were handled above
@@ -719,7 +743,37 @@ export async function execute(argv: string[]): Promise<unknown> {
       if (sub === 'revoke') return { revoked: await revokeHttpCredential(v, required(third, 'credential ID')) };
       if (sub === 'audit') return credentialAudit(v);
       break;
-    case 'jobs': if (sub === 'status') return engine.jobs(); break;
+    case 'jobs': {
+      if (sub === 'status') return engine.jobs();
+      if (sub === 'retry' || sub === 'dismiss') {
+        if (!v.actor.permissions.includes('*')) throw new MDBError('NOT_FOUND_OR_FORBIDDEN', 'Only the vault owner may retry or dismiss jobs');
+        const suppliedId = required(third, 'job ID');
+        if (suppliedId.length < 6) throw new MDBError('INVALID_ARGUMENT', 'Job ID prefixes must contain at least 6 characters');
+        const visible = await engine.jobs();
+        const matches = visible.filter(job => job.id === suppliedId || job.id.startsWith(suppliedId));
+        if (!matches.length) throw new MDBError('NOT_FOUND', `No job matches ID or prefix ${suppliedId}`);
+        if (matches.length > 1) throw new MDBError('CONFLICT', `Job ID prefix ${suppliedId} is ambiguous`);
+        const job = matches[0]!;
+        if (sub === 'dismiss') {
+          if (flags.run === true) throw new MDBError('INVALID_ARGUMENT', 'jobs dismiss does not accept --run');
+          const dismissed = await engine.dismissJob(job.id, text(flags, 'note'));
+          if (!dismissed) throw new MDBError('NOT_FOUND', `Job ${job.id} does not exist`);
+          return dismissed;
+        }
+        if (job.status === 'complete') throw new MDBError('INVALID_INPUT', `Job ${job.id} is already complete and cannot be retried`);
+        if (job.status === 'dismissed') throw new MDBError('INVALID_INPUT', `Job ${job.id} was dismissed and cannot be retried`);
+        if (flags.run === true && job.input.snapshot) throw new MDBError('INVALID_INPUT', `Job ${job.id} is bound to a sealed cycle snapshot and can only run inside its adaptive cycle; use \`mdb jobs retry ${job.id.slice(0, 8)}\` without --run to re-queue it, or \`mdb jobs dismiss\``);
+        if (flags.run === true && !provider) throw new MDBError('CAPABILITY_UNAVAILABLE', 'A configured model provider is required for jobs retry --run');
+        if (!await engine.retryNow(job.id)) throw new MDBError('INVALID_INPUT', `Job ${job.id} cannot be retried while ${job.status}`);
+        if (flags.run !== true) return { id: job.id, status: 'pending', requeued: true };
+        const [result] = await engine.run({ job: job.kind, jobId: job.id });
+        const final = result ?? (await engine.jobs()).find(item => item.id === job.id);
+        const trace = final?.trace && typeof final.trace === 'object' ? final.trace as { skipped?: Array<{ reason?: string }> } : undefined;
+        const proposals = (await engine.proposals()).filter(item => item.input.metadata?.jobId === job.id).length;
+        return { id: job.id, status: final?.status ?? 'unknown', terminal: final?.telemetry?.terminal ?? null, proposals, skippedReasons: (trace?.skipped ?? []).map(item => item.reason).filter((reason): reason is string => typeof reason === 'string') };
+      }
+      break;
+    }
     case 'embed': // optional semantic index: lives in the SQLite index, needs an embedding provider; keyword and grep never depend on it
       if (sub === 'model') {
         const modelCommand = third; const builtin = await import('../search-semantic/builtin-model.js');
@@ -786,7 +840,7 @@ export async function execute(argv: string[]): Promise<unknown> {
     case 'backup': if (sub === 'restore') { const restored = await Vault.restoreBackup(required(third, 'source'), required(fourth, 'destination')); const { bumpEpoch } = await import('../replication/feed.js'); const epoch = await bumpEpoch(); return { root: restored.root, serverEpoch: epoch, replicasMustResync: true }; } return v.backup(resolve(id()));
   }
   throw new MDBError('INVALID_ARGUMENT', 'Unknown command. Run mdb help.');
-  } finally { process.removeListener('SIGINT', interrupt); try { if (command!=='replica'&&!selectedReplica && !(command === 'init' && flags['dry-run']) && !(command === 'project' && sub === 'unbind') && !['init', 'help', 'intelligence'].includes(command) && !isReadOnlyCommand(command, sub, third) && process.env.MDB_BACKGROUND_PIPELINE !== '1') await touchActivity(root); } finally { await client.close(); } }
+  } finally { process.removeListener('SIGINT', interrupt); try { if (command!=='replica'&&!selectedReplica && !(command === 'init' && flags['dry-run']) && !(command === 'project' && sub === 'unbind') && !['init', 'help', 'intelligence'].includes(command) && !isReadOnlyCommand(command, sub, third, flags) && process.env.MDB_BACKGROUND_PIPELINE !== '1') await touchActivity(root); } finally { await client.close(); } }
 }
 export async function main(argv = process.argv.slice(2)): Promise<void> {
   const unix = detectUnix(argv); if (unix) { process.exitCode = await unixMain(unix.command, unix.rest, unix.root); process.stdin.destroy(); return; } // Unix-style text tools: own option parsing and exit codes (docs/unix.md)

@@ -10,10 +10,12 @@ import { IntelligenceEngine } from '../intelligence/index.js';
 import { listSkills, getSkill, runSkill } from '../skills/index.js';
 import { lintWiki, type WikiLintOptions } from '../intelligence/wiki-lint.js';
 import { ChatProjectRegistry } from '../chat/projects.js';
+import { AgentProjectRegistry } from '../memory/agent-projects.js';
 import { ConversationService } from '../chat/conversations.js';
 import { captureOwnedChatTurn, type OwnedChatTurnInput } from '../memory/capture.js';
 import { proposeCrossProjectChatInsight, type CrossProjectChatInsightInput } from '../chat/insights.js';
 export { ChatProjectRegistry, PERSONAL_WORKSPACE_ID, CHAT_PROVIDERS, type ChatProvider, type ChatProjectBinding, type ChatSourceAccount, type ProjectMembership, type ProjectRoute } from '../chat/projects.js';
+export { AgentProjectRegistry, AGENT_PROJECTS_COLLECTION, projectKeyOf, moveProjectEvents, type AgentProject, type AgentProjectState, type AgentProjectResolution, type MoveProjectEventsOptions, type MoveProjectEventsResult } from '../memory/agent-projects.js';
 export { type CrossProjectChatEvidence, type CrossProjectChatInsightInput } from '../chat/insights.js';
 export { ConversationService, accountSearchTag, type ConversationFilters, type ConversationSummary, type ConversationPage, type ConversationView } from '../chat/conversations.js';
 export { parseGenericJson, parseGenericJsonl, parseChatGptExport, parseChatGptZip, parseClaudeExport, parseClaudeZip, parseGeminiTakeoutActivity, parseGeminiTakeoutZip, importChatEvents, type ChatRole, type ChatContentPart, type NormalizedChatEvent, type ChatImportOptions, type ImportResult, type ImportWarning } from '../chat/import.js';
@@ -54,6 +56,8 @@ export class Engram {
   readonly modelEnv: Record<string, string | undefined>;
   /** Account-scoped provider project links stored as ordinary journaled Personal workspace documents. */
   readonly chatProjects: ChatProjectRegistry;
+  /** Owner-reviewed passive coding-agent project registry. */
+  readonly agentProjects: AgentProjectRegistry;
   /** ACL-filtered imported conversation retrieval and search. */
   readonly chatConversations: ConversationService;
   /** Passive two-sided capture for an owner-consented Engram-controlled client. */
@@ -74,6 +78,7 @@ export class Engram {
     this.memory = new MemoryRecall(this.vault, this.search);
     this.queries = new QueryApi(this.vault, this.search);
     this.chatProjects = new ChatProjectRegistry(this.vault);
+    this.agentProjects = new AgentProjectRegistry(this.vault);
     this.chatConversations = new ConversationService(this.vault, this.search);
   }
   init(options?: { sqlite?: boolean; postgres?: boolean }) { return this.vault.init(options); }

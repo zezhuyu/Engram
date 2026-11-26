@@ -173,7 +173,12 @@ final class EngramApp: NSObject, NSApplicationDelegate {
     func refreshVersion() {
         guard role == "client", let source = serverURL else { setClientOffline(); return }
         var parts = URLComponents(url: source, resolvingAgainstBaseURL: false)
-        parts?.path = "/version"; parts?.query = nil; parts?.fragment = nil
+        // Keep a gateway prefix: https://host/engram/mcp is checked at https://host/engram/version.
+        var prefix = (parts?.path ?? "")
+        while prefix.hasSuffix("/") { prefix.removeLast() }
+        if prefix.hasSuffix("/mcp") { prefix.removeLast(4) }
+        while prefix.hasSuffix("/") { prefix.removeLast() }
+        parts?.path = prefix + "/version"; parts?.query = nil; parts?.fragment = nil
         guard let endpoint = parts?.url else { setClientOffline(); return }
         var request = URLRequest(url: endpoint, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 3)
         request.httpMethod = "GET"

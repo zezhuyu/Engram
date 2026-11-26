@@ -5,6 +5,7 @@ import { buildPack } from '../dream/pack.js';
 import { world } from './helpers.js';
 import { MicroTrigger, runWorker } from '../../packages/adaptive/index.js';
 import { execute } from '../../packages/cli/index.js';
+import { IntelligenceEngine } from '../../packages/intelligence/index.js';
 
 const NY = 'America/New_York';
 const at = (iso: string) => new Date(iso);
@@ -109,6 +110,27 @@ test('micro trigger without a provider and when disabled: no model call, explici
   await w.ai.microTick(new Date()); await w.note('alpha', 'wiki_page', 'Page', 'accepted'); assert.equal(await w.ai.microTick(new Date(Date.now() + 5 * 60_000)), 'MODEL_UNAVAILABLE');
   assert.ok((await w.ai.events(10)).some(e => e.type === 'dream_skipped' && e.reason === 'MODEL_UNAVAILABLE' && e.trigger === 'micro'));
   recordCase({ suite: 'adaptive', name: 'micro-disabled-no-provider', status: 'PASS' });
+});
+
+test('micro worker acknowledges a dismissed range without retrying it or calling the provider', async t => {
+  const clock = microClock('2026-03-04T17:00:00Z');
+  const w = await world(t, { now: clock.now, config: { micro: { enabled: true, debounceMinutes: 1, maxPerDay: 6, kinds: ['wiki_page'] } } });
+  assert.equal(await w.ai.microTick(clock.now()), 'initialized');
+  const from = (await w.ai.store.cursors()).micro!;
+  const page = await wikiPage(w, 'Dismissed range page');
+  const to = (await w.vault.eventsSince(from)).at(-1)!.sequence;
+  const ownerQueue = new IntelligenceEngine(w.vault);
+  const job = await ownerQueue.enqueue('dream', { mode: 'micro', trigger: 'micro', range: [from, to] });
+  assert.equal((await ownerQueue.run({ jobId: job.id }))[0]?.status, 'blocked');
+  await ownerQueue.dismissJob(job.id, 'acknowledged');
+  const beforeCalls = w.provider.dreamCalls().length;
+  assert.equal(await w.ai.microTick(clock.later(5)), 'dismissed');
+  assert.equal(w.provider.dreamCalls().length, beforeCalls);
+  assert.equal((await w.ai.store.cursors()).micro, to);
+  const skips = (await w.ai.events(50)).filter(event => event.type === 'dream_skipped' && event.reason === 'JOB_DISMISSED');
+  assert.equal(skips.length, 1); assert.equal(skips[0]!.jobId, job.id);
+  assert.equal((await ownerQueue.jobs()).find(item => item.id === job.id)?.status, 'dismissed');
+  assert.equal((await w.vault.get(page.id)).status, 'active');
 });
 
 test('service definitions are printed, never installed, and carry the explicit worker command; schedule events and configure --micro work through the CLI', async t => {

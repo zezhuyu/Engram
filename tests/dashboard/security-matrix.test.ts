@@ -63,6 +63,7 @@ const routes: Route[] = [
   { path: '/api/url-notes', methods: ['POST'] }, { path: '/api/url-notes/:id', methods: ['GET', 'DELETE'], kind: 'pattern' },
   { path: '/api/url-notes/:id/approve', methods: ['POST'], kind: 'pattern' }, { path: '/api/audit', methods: ['GET'] },
   { path: '/api/documents', methods: ['GET', 'POST'] }, { path: '/api/documents/:id', methods: ['GET', 'PATCH', 'DELETE'], kind: 'pattern' },
+  { path: '/api/agent-projects', methods: ['GET'] }, { path: '/api/agent-projects/:action', methods: ['POST'], kind: 'pattern' },
   { path: '/api/profile/domains', methods: ['GET', 'POST'] },
   { path: '/api/documents/:id/restore', methods: ['POST'], kind: 'pattern' },
   { path: '/api/workspaces', methods: ['GET', 'POST'] }, { path: '/api/proposals', methods: ['GET'] },

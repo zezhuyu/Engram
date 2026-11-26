@@ -10,7 +10,7 @@ On macOS, starting either dashboard shows a native startup alert with its first-
 
 The password record is stored independently of the vault: on macOS, `~/Library/Application Support/Engram/dashboard/auth.json`; on Linux, `${XDG_CONFIG_HOME:-~/.config}/engram/dashboard/auth.json`. Set `MDB_DASHBOARD_AUTH_FILE` to override the location. The containing directory is mode `0700` and the file is mode `0600`; writes use a synced temporary file and atomic rename. If the user-level file is absent and the legacy `<vault>/.mdb/dashboard/auth.json` exists, it is copied into the user-level location on first access and left intact. The effective file is used by `--reset-password` and password changes. Passwords must contain 12–256 characters, cannot be all whitespace, and cannot contain C0/C1 control characters. Leading or trailing whitespace is retained and counts toward the length; it is never silently trimmed. Passwords are hashed from their exact UTF-8 bytes without Unicode normalization, preserving existing hashes.
 
-A non-loopback host such as a Tailscale interface address automatically enables remote mode. For example, `mdb dashboard --host 100.77.249.102 --port 8080` binds only that local interface. `mdb dashboard --allow-remote` remains shorthand for `--host 0.0.0.0`; wildcard binds print URLs for every non-internal IPv4 interface and `127.0.0.1`. It prints a prominent warning because traffic is plain HTTP: anyone who can reach the port and obtain the token has owner-level access to dashboard settings. Use only on a trusted LAN or VPN, and keep the token private. Do not expose the port to the public internet. Hostnames and addresses not assigned to a local interface are rejected.
+A non-loopback host such as a Tailscale interface address automatically enables remote mode. For example, `mdb dashboard --host "$(tailscale ip -4)" --port 8080` binds only that local interface. `mdb dashboard --allow-remote` remains shorthand for `--host 0.0.0.0`; wildcard binds print URLs for every non-internal IPv4 interface and `127.0.0.1`. It prints a prominent warning because traffic is plain HTTP: anyone who can reach the port and obtain the token has owner-level access to dashboard settings. Use only on a trusted LAN or VPN, and keep the token private. Do not expose the port to the public internet. Hostnames and addresses not assigned to a local interface are rejected.
 
 ## Browser security and privacy
 
@@ -29,6 +29,8 @@ Malformed request framing rejected by Node's HTTP parser is handled at the serve
 ## Screens and settings
 
 The navigation is grouped. **Memory** holds Overview, Knowledge, Wiki chat, Workspaces, and Wiki review; **Learning** holds Dream & wiki, Profile domains, and Capture; **System** holds Clients, Storage & index, and Jobs & scheduler. Settings and Audit are pinned below the groups. The server dashboard contains only server screens: it has no client settings, cached projects, or saved dashboard connections, and it answers none of the `/api/client/*` routes except the mode probe. On a phone the navigation becomes an off-canvas menu. Status polls every 10 seconds while the tab is visible. Polling pauses in a hidden tab and backs off when the server is unreachable. A disconnected banner indicates a failed connection.
+
+Pending coding-agent projects are managed through the local-only Projects dashboard or `mdb memory project list|link|remap|unlink|ignore` CLI commands. The registry and decisions are stored as versioned records in Personal.
 
 `mdb dashboard --client` serves a separate vaultless client experience on loopback, limited to This device, Workspaces, Cached projects, Server, and Settings, and it carries no server administration (no model, connector, Dream, wiki, or credential settings). Its local device view never copies server content. The Client app opens its own dashboard on port `4872` by default; see [dashboard-client.md](dashboard-client.md) and [client-daemon.md](client-daemon.md).
 
@@ -91,7 +93,7 @@ Codex CLI 0.166.0 ignored the attempted `sandbox_network_access` and `features.w
 ```sh
 mdb dashboard
 mdb dashboard --host 127.0.0.1 --port 8080 --open
-mdb dashboard --host 100.77.249.102 --port 8080
+mdb dashboard --host "$(tailscale ip -4)" --port 8080
 mdb dashboard --root /path/to/vault
 mdb verify
 mdb index verify
@@ -150,3 +152,7 @@ Revoking from this screen revokes the entire scoped credential. Every agent, pro
 The Domains panel displays the configured minimum evidence (`profile.domains.minEvidence`, default 2) and pending domain candidates with slug, label, evidence IDs, count, and the reason they are waiting. Each accepted item also displays a rejected classification reason while it remains eligible for retry (up to three attempts). Accepted general-only preferences are classified separately in batches of at most ten; related new proposals are clustered toward a broad shared name, and extraction hints alone do not create domains. Without a configured and consented model, model-driven discovery is unavailable.
 
 The server Clients screen also shows advisory replica heartbeat state, pending pushes, divergence, deferrals, last pull/push, epoch state, and enrolled workspaces from the authoritative device registry. Client-reported sync timestamps are advisory; server receive time determines whether the client is Connected or only Last seen. Workspace unenrollment requires password re-authentication and CSRF protection, is audited, and causes the device's next fetch to receive the generic forbidden response. Credential revocation remains a separate action.
+
+## Projects
+
+The local-only **Projects** screen lists coding-agent project names observed by memory capture. A **Pending** project has not been approved for workspace routing; its events stay in Personal until an owner links it. Owners can accept the suggested workspace (creating it when needed), choose or enter another workspace, ignore or unlink a project, and preview then apply a backfill of older Personal events. Backfill preserves source history by copying events with provenance before tombstoning their Personal revisions. Pending event counts are computed server-side with a bounded query. Project names and registry data are not exposed to LAN peers; their dashboard view does not include Projects.

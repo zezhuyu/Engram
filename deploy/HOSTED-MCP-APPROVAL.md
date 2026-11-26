@@ -27,7 +27,7 @@ Authentication is mandatory even on this endpoint. The example uses OAuth signed
 
 Read-only evaluation confirmed the already installed client supports `--mcp-server-url`, `--profile`, `--profile-dir`, secret environment references and an ephemeral loopback health listener. The existing Agent Slack profile points at `http://127.0.0.1:8899/mcp`. Reuse only this executable:
 
-`/Users/yuzezhu/Library/Application Support/agent-slack-desktop/tools/tunnel-client/tunnel-client`
+`$HOME/Library/Application Support/agent-slack-desktop/tools/tunnel-client/tunnel-client`
 
 Read-only profile inventory found only `agent-slack.yaml`; there is no existing Engram profile to reuse. Proposed **new dedicated** profile: `engram-beta` in an isolated `~/.config/engram/tunnel-client/` directory. Review template: `deploy/engram-beta.tunnel.yaml.example`. No active profile has been created. Proposed upstream: `http://127.0.0.1:3333/mcp`. Control plane: `https://api.openai.com`; outbound TCP 443 only; no inbound firewall/DNS changes. Health/admin listener: `127.0.0.1:0`. Runtime key: `env:ENGRAM_TUNNEL_RUNTIME_KEY`, supplied from the secret manager with Tunnels Read + Use and the approved organization context. No plaintext key in arguments or templates.
 
@@ -37,7 +37,7 @@ Commands below are for review, **not executed**. Replace the tunnel ID only afte
 # Approved IDs only; runtime secret already supplied locally by the secret manager.
 : "${ENGRAM_TUNNEL_ID:?Approved dedicated Engram tunnel ID required}"
 : "${ENGRAM_OPENAI_ORGANIZATION_ID:?Approved Platform organization ID required}"
-"/Users/yuzezhu/Library/Application Support/agent-slack-desktop/tools/tunnel-client/tunnel-client" init \
+"$HOME/Library/Application Support/agent-slack-desktop/tools/tunnel-client/tunnel-client" init \
   --profile engram-beta \
   --profile-dir "$HOME/.config/engram/tunnel-client" \
   --tunnel-id "$ENGRAM_TUNNEL_ID" \
@@ -46,8 +46,8 @@ Commands below are for review, **not executed**. Replace the tunnel ID only afte
   --control-plane-base-url https://api.openai.com \
   --control-plane-api-key-ref env:ENGRAM_TUNNEL_RUNTIME_KEY \
   --health-listen-addr 127.0.0.1:0
-"/Users/yuzezhu/Library/Application Support/agent-slack-desktop/tools/tunnel-client/tunnel-client" doctor --profile engram-beta --profile-dir "$HOME/.config/engram/tunnel-client" --control-plane.organization-id "$ENGRAM_OPENAI_ORGANIZATION_ID" --explain
-"/Users/yuzezhu/Library/Application Support/agent-slack-desktop/tools/tunnel-client/tunnel-client" run --profile engram-beta --profile-dir "$HOME/.config/engram/tunnel-client" --control-plane.organization-id "$ENGRAM_OPENAI_ORGANIZATION_ID"
+"$HOME/Library/Application Support/agent-slack-desktop/tools/tunnel-client/tunnel-client" doctor --profile engram-beta --profile-dir "$HOME/.config/engram/tunnel-client" --control-plane.organization-id "$ENGRAM_OPENAI_ORGANIZATION_ID" --explain
+"$HOME/Library/Application Support/agent-slack-desktop/tools/tunnel-client/tunnel-client" run --profile engram-beta --profile-dir "$HOME/.config/engram/tunnel-client" --control-plane.organization-id "$ENGRAM_OPENAI_ORGANIZATION_ID"
 ```
 
 Creating/managing the Platform tunnel requires Read + Manage; selecting/running it requires Read + Use. Associate only the intended organization and ChatGPT workspace. In ChatGPT choose **Add custom MCP server → Connection: Tunnel**, select the dedicated identity, configure OAuth, and inspect the actual account's tool/write permissions. This private path is not public plugin distribution.
@@ -58,7 +58,7 @@ Security implication: an outbound worker forwards MCP requests from the authoriz
 
 Official documentation describes cloud-originating remote connectors using Streamable HTTP (recommended) or legacy HTTP+SSE, and a public URL for local-server testing. A private loopback/tailnet URL alone is insufficient. No documented Claude.ai selection flow for OpenAI tunnels or Agent Slack's Claude Console tunnel was found; treat those transports separately.
 
-Proposed optional Caddy route: `https://memory.example.com/mcp` → `http://127.0.0.1:3333/mcp`, using `deploy/Caddyfile` and `deploy/claude-gateway.env.example`. The hostname is a placeholder, not an approved deployment. Before activation, review the **actual hostname**, DNS target, ingress interface/ports, certificate issuance/storage, allowed origin/Host values, unauthenticated edge rate limits, firewall policy and issuer client registration/callback `https://claude.ai/api/mcp/auth_callback`. Caddy's sample body/path restrictions do not supply unauthenticated rate limiting. Select/configure a maintained ingress control before public deployment. Caddy is not installed or required here.
+Proposed optional Caddy route: `https://memory.example.com/mcp` → `http://127.0.0.1:3333/mcp`, configured and managed outside this repository. The hostname is a placeholder, not an approved deployment. Before activation, review the **actual hostname**, DNS target, ingress interface/ports, certificate issuance/storage, allowed origin/Host values, unauthenticated edge rate limits, firewall policy and issuer client registration/callback `https://claude.ai/api/mcp/auth_callback`. Select/configure a maintained ingress control before public deployment.
 
 An external outbound HTTPS tunnel such as Cloudflare Tunnel is an alternative with no local inbound listener, but still creates a public ingress URL and third-party transport boundary. Present its exact account, hostname, upstream, path policy and credential handling separately before activation. Do not reuse Agent Slack tunnel state or credentials.
 
@@ -99,4 +99,4 @@ Separate sanitized evidence belongs to `verification/remote-clients/openai-tunne
 
 Phase 2 waits for activation AND account authorization. Phase 3's optional Caddy/gateway templates remain prepared only; no public hostname is approved, Caddy is unavailable for executable config validation, and unauthenticated edge rate controls remain a deployment prerequisite. Phase 4 source inspection found historical Preferences and Dream PASS records without matching intelligence/provider hashes, and durability evidence without a matching `packages/core/vault.ts` hash. Rerun against current sources in the later verification phase, preserving all old records; do not bind old results to new hashes. Real OS scheduler service installation still requires separate authorization. Unavailable physical power removal, production integrations and hosted calls stay NOT_RUN.
 
-The Phase 1 readiness report and reviewable patch are in `/Volumes/sambigdisk1/code/engram-audit2/review/tunnel-readiness-20261014/`. This update introduces no commit proposal or Git mutation; commit boundaries are proposed separately and require per-commit approval.
+The Phase 1 readiness report and reviewable patch are stored outside this repository. This update introduces no commit proposal or Git mutation; commit boundaries are proposed separately and require per-commit approval.

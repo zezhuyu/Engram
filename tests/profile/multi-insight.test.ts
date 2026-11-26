@@ -74,7 +74,7 @@ test('incremental profile cursor drains the oldest prefix when more than eight o
 
 test('token-truncated profile evidence remains eligible on the next process run', async t => {
   const w = await world(t); const large = await w.said(`Long evidence ${'word '.repeat(6000)}`, proj, '2026-10-07T10:00:01.000Z'); await w.said('A later observation has no lasting preference.', proj, '2026-10-07T10:00:02.000Z');
-  const config = await w.vault.config(); config.model.maxInputTokens = 2048; await (await import('node:fs/promises')).writeFile(`${w.vault.root}/mdb.yaml`, (await import('yaml')).default.stringify(config));
+  const config = await w.vault.config(); config.model.maxInputTokens = 4096; await (await import('node:fs/promises')).writeFile(`${w.vault.root}/mdb.yaml`, (await import('yaml')).default.stringify(config));
   const firstProvider = scripted(['abstain']); const first = new IntelligenceEngine(w.vault, firstProvider); await run(first);
   assert.ok(firstProvider.calls[0]!.documents.some(d => d.id === large.id && d.body.length < large.body.length && !d.body.includes('[truncated for token budget]')));
   assert.equal(firstProvider.calls[0]!.documents[0]!.body, large.body.slice(0, firstProvider.calls[0]!.documents[0]!.body.length), 'the first input is a contiguous prefix, never a synthetic truncation marker');
@@ -88,7 +88,7 @@ test('a repeated known claim cannot checkpoint past other claims in the same sou
   const w = await world(t);
   const body = `I prefer concise summaries. I prefer release notes with examples. ${'filler '.repeat(9000)}`;
   const source = await w.said(body, proj, '2026-10-07T10:00:00.000Z');
-  const config = await w.vault.config(); config.model.maxInputTokens = 2048;
+  const config = await w.vault.config(); config.model.maxInputTokens = 4096;
   await (await import('node:fs/promises')).writeFile(`${w.vault.root}/mdb.yaml`, (await import('yaml')).default.stringify(config));
   await w.vault.put({ scope: { type: 'global', area: 'profile' }, kind: 'user_insight', title: 'Known', body: 'The user prefers concise summaries.', status: 'accepted', evidence: [{ uri: source.uri, revisionId: source.revisionId }], metadata: { insightSchema: 1, category: 'preference', preferenceKey: 'summary', scopeLabel: 'proj', evidenceClass: 'explicit', sensitivity: 'none', explicitStatement: true } });
   const repeated = scripted([{ claim: 'The user prefers concise summaries.', key: 'summary', doc: source, span: 'I prefer concise summaries' }]);
@@ -123,7 +123,7 @@ test('48K oldest source is chunked through its tail across process restarts with
   const large = await w.said(body, proj, '2026-10-07T10:00:00.000Z');
   const later: Document[] = [];
   for (let i = 1; i <= 9; i++) later.push(await w.said(`Observation ${i}: no durable preference.`, proj, `2026-10-07T10:00:${String(i).padStart(2, '0')}.000Z`));
-  const config = await w.vault.config(); config.model.maxInputTokens = 2048;
+  const config = await w.vault.config(); config.model.maxInputTokens = 4096;
   await (await import('node:fs/promises')).writeFile(`${w.vault.root}/mdb.yaml`, (await import('yaml')).default.stringify(config));
   const chunks: string[] = []; let calls = 0; let proposedTail = false;
   const provider: ModelProvider & { calls: ModelRequest[] } = { id: 'tail-check', calls: [], async generate(request) {
@@ -231,7 +231,7 @@ test('SIGKILL during a profile provider call leaves its input cursor unchanged f
 
 test('SIGKILL after a committed chunk checkpoint resumes at the next source offset', async t => {
   const w = await world(t); const source = await w.said(`HEAD-CHECKPOINT ${'large '.repeat(9000)} TAIL-CHECKPOINT`, proj, '2026-10-07T10:00:01.000Z');
-  const config = await w.vault.config(); config.model.maxInputTokens = 2048;
+  const config = await w.vault.config(); config.model.maxInputTokens = 4096;
   await (await import('node:fs/promises')).writeFile(`${w.vault.root}/mdb.yaml`, (await import('yaml')).default.stringify(config));
   const marker = path.join(os.tmpdir(), `mdb-profile-chunk-kill-${process.pid}-${Date.now()}`);
   const intelUrl = new URL('../../packages/intelligence/index.js', import.meta.url).href;

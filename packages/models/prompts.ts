@@ -85,6 +85,11 @@ export function generationMessages(input: ModelRequest): ChatMessage[] {
   ];
 }
 
+/** Tokens a generate() prompt costs before any document is added: system text, goals, instruction and role framing, plus room for a repair note and the JSON-only suffix. */
+export function promptOverheadTokens(input: Omit<ModelRequest, 'documents'>, reserve = 600): number {
+  return estimateTokens(generationMessages({ ...input, documents: [] }).map(message => `[${message.role.toUpperCase()}]\n${message.content}`).join('\n\n')) + reserve;
+}
+
 export function critiqueMessages(input: CritiqueRequest): ChatMessage[] {
   const proposal = input.proposal;
   const discoveryPolicy = proposal.kind === 'discovery' ? ' Discovery policy: cited source facts must be supported exactly. A body explicitly prefixed with “Hypothesis:” labels the proposed relationship as uncertain; do not demand a second uncertainty label. Treat the proposal metadata fields limitations and missingEvidence as its stated evidence gaps, and testPlan/proposedValidation as its proposed test. Consider those fields together with the body. A new relationship may be accepted as a reviewable hypothesis only when it is separated from source facts, identifies what remains unverified, and proposes a test. Do not reject a discovery merely because its clearly labeled hypothesis is novel; reject it when it is presented as an established fact, contradicts cited sources, or invents source facts.' : '';

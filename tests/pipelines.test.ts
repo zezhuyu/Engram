@@ -256,14 +256,14 @@ test('privacy: remote providers never receive private workspace content unless t
 test('budgets, strict schema, sanitized errors, retries and cancellation at the job level', async t => {
   const vault = await fixture(t);
   await vault.put({ scope: workspace, kind: 'source', title: 'Large', body: 'filler text. '.repeat(20000) + ' password=hunter2' });
-  await configure(vault, c => { c.model.maxInputTokens = 1200; });
+  await configure(vault, c => { c.model.maxInputTokens = 3000; });
 
   const budgeted = fake(({ documents }) => ({ kind: 'wiki_page', title: 'P', body: 'b', evidence: refs(documents) }));
   const engine = new IntelligenceEngine(vault, budgeted);
   await engine.enqueue('wiki', { scope: workspace });
   await engine.run({ job: 'wiki', limit: 1 });
   const sent = budgeted.calls[0]!.documents.map(doc => doc.body).join('');
-  assert.ok(sent.length <= 1200 * 4, 'documents are trimmed to the token budget');
+  assert.ok(sent.length <= 3000 * 4, 'documents are trimmed to the token budget');
   assert.match(sent, /truncated for token budget/);
   assert.equal((await engine.proposals()).length, 1);
 

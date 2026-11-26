@@ -18,9 +18,16 @@ function formatDuration(ms) { if (ms == null || typeof ms !== 'number' || !Numbe
     return minutes + ' min' + (remainingSeconds ? ' ' + String(remainingSeconds).padStart(2, '0') + ' s' : ''); const hours = Math.floor(minutes / 60), remainingMinutes = minutes % 60; if (hours < 24)
     return hours + ' h' + (remainingMinutes ? ' ' + String(remainingMinutes).padStart(2, '0') + ' min' : ''); const days = Math.floor(hours / 24), remainingHours = hours % 24; return days + ' d ' + String(remainingHours).padStart(2, '0') + ' h'; }
 
+function wordsOf(key) { return String(key).replace(/([a-z0-9])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ').toLowerCase(); }
+
+function readable(value) { if (value === null || value === undefined || value === '')
+    return '—'; if (Array.isArray(value))
+    return value.length ? value.map(readable).join(', ') : 'none'; if (typeof value === 'object') { const parts = Object.entries(value).map(([key, item]) => wordsOf(key) + ' ' + readable(item)); return parts.length ? parts.join(' · ') : 'none'; } if (typeof value === 'boolean')
+    return value ? 'yes' : 'no'; return String(value); }
+
 function safe(value) { if (value === null || value === undefined || value === '')
     return '—'; if (typeof value === 'object')
-    return JSON.stringify(value); return String(value); }
+    return readable(value); return String(value); }
 
 function fmt(value) { return typeof value === 'number' && Number.isFinite(value) ? new Intl.NumberFormat().format(value) : safe(value); }
 
@@ -339,11 +346,16 @@ function startApp() {
     setHealth();
     fetch('/api/auth/status').then(r => r.json()).then(info => {
         passwordSet = !!info.passwordSet;
+        limitedRemote = !!info.limited;
         if (info.limited) {
             for (let i = screens.length - 1; i >= 0; i--)
                 if (!['overview', 'chat', 'wiki-review'].includes(screens[i][0]))
                     screens.splice(i, 1);
             page = screenFromHash();
+            if (!screens.some(item => item[0] === page)) {
+                page = 'overview';
+                history.replaceState(null, '', location.pathname + location.search + '#overview');
+            }
             navRender();
         }
         if (passwordSet) {

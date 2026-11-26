@@ -58,6 +58,19 @@ async function overview() {
     const area = node('div'), head = pageHeader('Overview', 'Is your memory healthy, and is it learning?');
     head.append(runAction('verify-vault', 'Verify vault', 'secondary'));
     area.append(head, attentionBlock(), cardGrid());
+    if (!limitedRemote) {
+        try {
+            const projects = await api('/api/agent-projects');
+            const pending = (projects.projects || []).filter(project => project.state === 'pending').length;
+            if (pending > 0) {
+                const notice = node('section', 'attention'), link = node('a', '', pending + (pending === 1 ? ' project waiting for review' : ' projects waiting for review'));
+                link.href = '#projects';
+                link.addEventListener('click', () => go('projects'));
+                notice.append(link);
+                area.append(notice);
+            }
+        } catch { /* The overview remains useful if project routing is not initialized. */ }
+    }
     let run = null;
     try {
         run = await api('/api/dream/run-status');
@@ -443,7 +456,7 @@ async function profileDomainsPage() {
     return area;
 }
 
-function jobsPage() { const area = node('div'); area.append(pageHeader('Jobs & scheduler', 'Queue state and adaptive schedule activity.')); const s = status.scheduler || {}, grid = node('div', 'detail-grid'); grid.append(metricPanel('Queue', [['Queued', fmt(status.jobs?.pending)], ['Running', fmt(status.jobs?.running)], ['Failed', fmt(status.jobs?.failed)], ['Dead letter', fmt(status.jobs?.dead_letter)], ['Completed', fmt(status.jobs?.complete)]]), metricPanel('Scheduler', [['Enabled', s.enabled ? 'Yes' : 'No'], ['Paused', s.paused ? 'Yes' : 'No'], ['Mode', s.mode], ['Recent events', fmt(s.events)], ['Cycles', fmt(s.cycles)]])); const section = (title, table) => { const block = node('section', 'jobs-section'); block.append(node('h2', '', title), table); return block; }; const jobs = dataTable('Recent jobs', ['Job', 'Kind', 'State', 'Attempts', 'Next run'], (status.jobItems || []).slice().reverse().map(item => [item.id, item.kind, item.status, item.attempts, item.nextAt ? new Date(item.nextAt).toLocaleString() : '—'])); const events = dataTable('Recent schedule events', ['Time', 'Event', 'Trigger'], (s.recentEvents || []).slice().reverse().map(item => [new Date(item.at).toLocaleString(), item.type, item.trigger || '—'])); const cycles = dataTable('Recent cycles', ['Cycle', 'State', 'Started', 'Completed', 'Workspaces', 'Global', 'Dream'], (s.recentCycles || []).slice().reverse().map(item => [item.id, item.state, new Date(item.createdAt).toLocaleString(), item.completedAt ? new Date(item.completedAt).toLocaleString() : '—', item.workspaceCount, item.globalStatus, item.dreamStatus])); area.append(grid, section('Job queue', jobs), section('Schedule activity', events), section('Scheduler cycles', cycles)); return area; }
+function jobsPage() { const area = node('div'); area.append(pageHeader('Jobs & scheduler', 'Queue state and adaptive schedule activity.')); const s = status.scheduler || {}, grid = node('div', 'detail-grid'); grid.append(metricPanel('Queue', [['Queued', fmt(status.jobs?.pending)], ['Running', fmt(status.jobs?.running)], ['Failed', fmt(status.jobs?.failed)], ['Dead letter', fmt(status.jobs?.dead_letter)], ['Dismissed', fmt(status.jobs?.dismissed)], ['Completed', fmt(status.jobs?.complete)]]), metricPanel('Scheduler', [['Enabled', s.enabled ? 'Yes' : 'No'], ['Paused', s.paused ? 'Yes' : 'No'], ['Mode', s.mode], ['Recent events', fmt(s.events)], ['Cycles', fmt(s.cycles)]])); const section = (title, table) => { const block = node('section', 'jobs-section'); block.append(node('h2', '', title), table); return block; }; const jobs = dataTable('Recent jobs', ['Job', 'Kind', 'State', 'Attempts', 'Next run'], (status.jobItems || []).slice().reverse().map(item => [item.id, item.kind, item.status, item.attempts, item.nextAt ? new Date(item.nextAt).toLocaleString() : '—'])); const events = dataTable('Recent schedule events', ['Time', 'Event', 'Trigger'], (s.recentEvents || []).slice().reverse().map(item => [new Date(item.at).toLocaleString(), item.type, item.trigger || '—'])); const cycles = dataTable('Recent cycles', ['Cycle', 'State', 'Started', 'Completed', 'Workspaces', 'Global', 'Dream'], (s.recentCycles || []).slice().reverse().map(item => [item.id, item.state, new Date(item.createdAt).toLocaleString(), item.completedAt ? new Date(item.completedAt).toLocaleString() : '—', item.workspaceCount, item.globalStatus, item.dreamStatus])); area.append(grid, section('Job queue', jobs), section('Schedule activity', events), section('Scheduler cycles', cycles)); return area; }
 
 let dreamRelativeTimer;
 
@@ -1685,6 +1698,45 @@ catch (e) {
     error.textContent = e.message;
     id.setAttribute('aria-invalid', 'true');
 } }; const form = panel('Create workspace'); form.append(fields, error); area.append(form); const items = await api('/api/workspaces'); area.append(dataTable('Workspaces', ['ID', 'Description'], items.map(x => [x.id, x.description]))); content.replaceChildren(area); }
+
+async function projectsPage() {
+    const area = node('div');
+    area.append(pageHeader('Projects', 'Review coding agent projects before routing their memory to a workspace.'));
+    let result;
+    try { result = await api('/api/agent-projects'); }
+    catch (error) { area.append(node('p', 'empty', 'Projects are unavailable: ' + error.message)); content.replaceChildren(area); return; }
+    const workspaces = (result.workspaces || []).filter(workspace => !workspace.retired);
+    const box = panel('Agent projects'), wrap = node('div', 'table-wrap'), table = node('table', 'data-table stack'), head = node('thead'), header = node('tr'), body = node('tbody');
+    for (const label of ['Project', 'State', 'Workspace', 'Suggested', 'Hosts', 'Aliases', 'Pending events', 'Last update', 'Actions']) header.append(node('th', '', label));
+    head.append(header);
+    const post = async (action, project, extra = {}) => {
+        try { await api('/api/agent-projects/' + action, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: project.key, ...extra }) }); notify('Project updated'); await projectsPage(); }
+        catch (error) { notify(error.message); }
+    };
+    for (const project of result.projects || []) {
+        const row = node('tr'), identity = node('td'); row.setAttribute('data-key', 'agent-project-' + project.key);
+        identity.append(node('strong', '', String(project.displayName)), node('small', 'help', String(project.key)));
+        const state = node('td'); state.append(node('span', 'pill ' + (project.state === 'linked' ? 'state-ok' : project.state === 'pending' ? 'state-attention' : 'state-unknown'), String(project.state)));
+        const workspace = node('td', '', String(project.workspaceId || '—'));
+        row.append(identity, state, workspace, node('td', '', String(project.suggestedWorkspaceId || '—')), node('td', '', (project.hosts || []).join(', ') || '—'), node('td', '', String((project.aliases || []).length)), node('td', '', String(project.pendingEventCount || 0)), node('td', '', project.updatedAt ? new Date(project.updatedAt).toLocaleString() : '—'));
+        const actions = node('td', 'row-actions');
+        const button = (label, action, extra = {}, confirmText = '') => { const control = node('button', 'secondary', label); control.type = 'button'; control.onclick = () => { if (confirmText && !confirm(confirmText)) return; void post(action, project, extra); }; actions.append(control); };
+        if (project.state !== 'linked') button('Accept', 'link', { workspaceId: project.suggestedWorkspaceId, createWorkspace: !workspaces.some(item => item.id === project.suggestedWorkspaceId) }, 'Link ' + project.displayName + ' to ' + project.suggestedWorkspaceId + (workspaces.some(item => item.id === project.suggestedWorkspaceId) ? '?' : ' and create that workspace?'));
+        const select = document.createElement('select'), promptOption = node('option', '', 'Choose workspace'); select.setAttribute('aria-label', 'Existing workspace for ' + project.displayName); promptOption.value = ''; select.append(promptOption);
+        for (const item of workspaces) { const option = node('option', '', item.id); option.value = item.id; select.append(option); }
+        const custom = document.createElement('input'); custom.placeholder = 'Or type a new workspace ID'; custom.setAttribute('aria-label', 'New workspace ID for ' + project.displayName);
+        const change = node('button', 'ghost', 'Change workspace'); change.type = 'button'; change.onclick = async () => { const destination = custom.value.trim() || select.value; if (!destination) { notify('Choose or enter a workspace ID'); return; } const createWorkspace = !workspaces.some(item => item.id === destination); if (!confirm('Link ' + project.displayName + ' to ' + destination + (createWorkspace ? ' and create that workspace?' : '?'))) return; await post(project.state === 'linked' ? 'remap' : 'link', project, { workspaceId: destination, createWorkspace }); };
+        actions.append(select, custom, change);
+        if (project.state === 'linked') button('Unlink', 'unlink', {}, 'Unlink ' + project.displayName + '? New events will return to Personal.');
+        else if (project.state !== 'ignored') button('Ignore', 'ignore', {}, 'Ignore ' + project.displayName + '? New events will stay in Personal.');
+        const backfill = node('button', 'ghost', 'Backfill'); backfill.type = 'button'; backfill.onclick = async () => { try { const preview = await api('/api/agent-projects/backfill', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: project.key, apply: false }) }); const counts = preview.result; if (!confirm('Backfill ' + counts.planned + ' events for ' + project.displayName + '? Already moved: ' + counts.skippedAlreadyMoved + '; errors: ' + counts.errors.length + '. Apply now?')) return; const applied = await api('/api/agent-projects/backfill', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: project.key, apply: true }) }); const r = applied.result, details = node('small', 'help', 'Backfill result: ' + r.planned + ' planned, ' + r.moved + ' moved, ' + r.skippedAlreadyMoved + ' already moved, ' + r.skippedUnreadable + ' unreadable, ' + r.errors.length + ' errors.'); for (const error of (r.errors || []).slice(0, 20)) details.append(node('span', 'block', String(error.objectId) + ': ' + String(error.message))); if (r.errors.length > 20) details.append(node('span', 'block', (r.errors.length - 20) + ' more errors')); actions.append(details); notify('Backfill finished'); } catch (error) { notify(error.message); } };
+        if (project.state === 'linked') actions.append(backfill);
+        row.append(actions); body.append(row);
+    }
+    table.append(head, body); wrap.append(table); box.append(wrap);
+    if (!(result.projects || []).length) box.append(node('p', 'empty', 'No coding agent projects have been observed yet.'));
+    area.append(box); content.replaceChildren(area);
+}
 
 async function wikiProposalForm() { const area = node('div'); area.append(pageHeader('Propose wiki change', 'Semantic lifecycle changes require owner review.')); const form = panel('Proposal details'), fieldsEl = node('div', 'proposal-fields'), action = document.createElement('select'); for (const value of ['retire', 'rename', 'merge']) {
     const option = node('option', '', value);

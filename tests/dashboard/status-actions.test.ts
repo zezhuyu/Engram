@@ -4,6 +4,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { readDashboardStatus, summarizeIndex } from '../../packages/dashboard/status.js';
 import { disposableVault } from './helpers.js';
+import { IntelligenceEngine } from '../../packages/intelligence/index.js';
 
 test('dashboard status summarizes an empty vault and excludes document content and secrets', async t => {
   const v = await disposableVault(); t.after(v.cleanup);
@@ -41,4 +42,15 @@ test('index errors are reduced to content-free health state', () => {
   assert.equal(summary.includes('/outside/private'), false);
   assert.equal(summary.includes('access denied'), false);
   assert.equal(summary.includes('workspace'), true);
+});
+
+test('dashboard status exposes dismissed job counts separately', async t => {
+  const v = await disposableVault(); t.after(v.cleanup);
+  const engine = new IntelligenceEngine(v.engram.vault);
+  const job = await engine.enqueue('wiki', { scope: { type: 'global', area: 'wiki' } });
+  assert.equal((await engine.run({ jobId: job.id }))[0]?.status, 'blocked');
+  await engine.dismissJob(job.id, 'acknowledged');
+  const summary = await readDashboardStatus(v.engram);
+  assert.equal((summary.jobs as Record<string, number>).dismissed, 1);
+  assert.equal((summary.jobs as Record<string, number>).dead_letter, 0);
 });

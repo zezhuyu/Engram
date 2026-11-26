@@ -205,7 +205,7 @@ export async function recoverCaptureQueueTemps(root: string): Promise<{ inspecte
 }
 
 // ---- ingest ----------------------------------------------------------------------------------------------------------------------------
-export type IngestOutcome = { status: 'ingested' | 'duplicate'; objectId: string } | { status: 'rejected'; reason: string };
+export type IngestOutcome = { status: 'ingested' | 'duplicate'; objectId: string; routingFallback?: boolean } | { status: 'rejected'; reason: string };
 const scopeOf = (r: Registration): Scope => ({ type: 'workspace', workspaceId: r.workspaceId, ...(r.collectionId ? { collectionId: r.collectionId } : {}) });
 async function ensureSession(vault: Vault, registration: Registration, event: MemoryEvent): Promise<Document> {
   const scope = scopeOf(registration);
@@ -253,22 +253,70 @@ export async function ingestRecord(root: string, record: SpoolRecord, now = Date
     if (route.status !== 'routed') throw new MDBError('CONFLICT', `Chat event routing remains ${route.status}; it is retained for later resolution`);
     effectiveRegistration = { ...registration, workspaceId: route.workspaceId };
   }
+  let routingFallback = false;
+  const idempotencyScopes: Scope[] = [];
+  const project = event.metadata?.project;
+  const agentHost = registration.host === 'claude-code' || registration.host === 'codex';
+  const passiveAgentEvent = !registration.chatSource && agentHost && ['session.start', 'user.message', 'assistant.message', 'tool.result', 'task.completed', 'session.end'].includes(event.type);
+  if (passiveAgentEvent && registration.workspaceId === 'personal' && typeof project === 'string' && project.trim()) {
+    const personalRegistration: Registration = { ...registration, workspaceId: 'personal' };
+    if (personalRegistration.collectionId) {
+      const hasCollection = await owner.listCollections('personal').then(collections => collections.some(item => item.id === personalRegistration.collectionId), () => false);
+      if (!hasCollection) delete personalRegistration.collectionId;
+    }
+    // Check both established destinations on replay, even if registry maintenance
+    // fails before it can return the project's full routing history.
+    idempotencyScopes.push(scopeOf(registration), scopeOf(personalRegistration));
+    let projectKey: string | undefined;
+    let routingState: 'pending' | 'ignored' = 'pending';
+    try {
+      const { AgentProjectRegistry, projectKeyOf } = await import('./agent-projects.js');
+      projectKey = projectKeyOf(project);
+      const registry = new AgentProjectRegistry(owner);
+      await registry.ensureRegistry();
+      const observed = await registry.observe(projectKey, { displayName: project, host: registration.host, ...(typeof event.metadata?.cwdHash === 'string' ? { cwdHash: event.metadata.cwdHash } : {}) });
+      idempotencyScopes.push(...observed.history.flatMap(item => item.workspaceId ? [{ type: 'workspace' as const, workspaceId: item.workspaceId, ...(registration.collectionId ? { collectionId: registration.collectionId } : {}) }] : []));
+      const route = await registry.resolve(projectKey);
+      if (observed.state === 'linked' && route.state !== 'linked') routingFallback = true;
+      if (route.state === 'linked' && route.workspaceId) {
+        const destination: Registration = { ...registration, workspaceId: route.workspaceId };
+        const destinationScope = scopeOf(destination);
+        const destinationActive = (await owner.listWorkspaces()).some(workspace => workspace.id === route.workspaceId && !workspace.retired);
+        if (destinationActive && await vault.canAccess(destinationScope, 'write')) effectiveRegistration = destination;
+        else routingFallback = true;
+      } else if (route.state === 'ignored') routingState = 'ignored';
+    } catch {
+      // Registry maintenance must not discard an accepted capture event.
+      routingFallback = true;
+    }
+    if (effectiveRegistration === registration || routingFallback) {
+      effectiveRegistration = personalRegistration;
+      event = { ...event, metadata: { ...event.metadata, routingState, ...(projectKey ? { projectKey } : {}) } };
+    } else if (projectKey) event = { ...event, metadata: { ...event.metadata, projectKey } };
+  }
   const scope = scopeOf(effectiveRegistration);
   try {
+    // A pending route uses the same registered principal ACL as the original
+    // Personal capture path; routing must not turn a revoked grant into an owner write.
+    const ingestVault = vault;
     const key = `memory:${event.host}:${event.eventId}`;
-    if (await vault.byIdempotencyKey(key, scope)) return { status: 'duplicate', objectId: (await vault.byIdempotencyKey(key, scope))!.id };
-    const session = await ensureSession(vault, effectiveRegistration, event);
-    if (event.type === 'session.start') return { status: 'duplicate', objectId: session.id };
-    if (event.type === 'session.end') { const closed = await new IntelligenceEngine(vault).sessionEnd({ sessionId: session.id, queue: new IntelligenceEngine(owner) }); return { status: 'ingested', objectId: closed.id }; }
+    for (const priorScope of idempotencyScopes) {
+      const prior = await owner.byIdempotencyKey(key, priorScope);
+      if (prior) return { status: 'duplicate', objectId: prior.id, ...(routingFallback ? { routingFallback: true } : {}) };
+    }
+    if (await ingestVault.byIdempotencyKey(key, scope)) return { status: 'duplicate', objectId: (await ingestVault.byIdempotencyKey(key, scope))!.id, ...(routingFallback ? { routingFallback: true } : {}) };
+    const session = await ensureSession(ingestVault, effectiveRegistration, event);
+    if (event.type === 'session.start') return { status: 'duplicate', objectId: session.id, ...(routingFallback ? { routingFallback: true } : {}) };
+    if (event.type === 'session.end') { const closed = await new IntelligenceEngine(ingestVault).sessionEnd({ sessionId: session.id, queue: new IntelligenceEngine(owner) }); return { status: 'ingested', objectId: closed.id, ...(routingFallback ? { routingFallback: true } : {}) }; }
     const speaker = event.type === 'user.message' ? 'user' : event.type === 'assistant.message' ? 'assistant' : event.type === 'tool.result' ? 'tool' : String(event.metadata?.speaker ?? 'assistant');
     const isChat = registration.chatSource !== undefined;
-    const doc = await vault.put({
+    const doc = await ingestVault.put({
       scope, kind: isChat ? 'chat_message' : KIND[event.type], title: event.title ?? event.type, body: redactCaptureText(event.content ?? ''), tags: isChat ? ['chat', 'memory', event.type, `chat-provider-${registration.chatSource!.provider}`, `chat-account-${sha(registration.chatSource!.sourceAccountId).slice(0, 32)}`] : ['memory', event.type],
       evidence: [{ uri: session.uri, revisionId: session.revisionId }], idempotencyKey: key,
-      metadata: { sessionId: session.id, hostSessionId: event.sessionId, ...(typeof event.metadata?.project === 'string' ? { project: event.metadata.project } : {}), ...(typeof event.metadata?.cwdHash === 'string' ? { cwdHash: event.metadata.cwdHash } : {}), ...(isChat ? { provider: registration.chatSource!.provider, sourceAccountId: registration.chatSource!.sourceAccountId, externalConversationId: event.metadata?.externalConversationId ?? '', externalMessageId: event.metadata?.externalMessageId ?? '', role: speaker, ...(typeof event.metadata?.externalProjectId === 'string' ? { externalProjectId: event.metadata.externalProjectId } : {}), ...(typeof event.metadata?.conversationTitle === 'string' ? { conversationTitle: event.metadata.conversationTitle } : {}), ...(typeof event.metadata?.eventTime === 'string' ? { sourceTimestamp: event.metadata.eventTime } : {}), ...(typeof event.metadata?.parentMessageId === 'string' ? { parentMessageId: event.metadata.parentMessageId } : {}), ...(typeof event.metadata?.branchId === 'string' ? { branchId: event.metadata.branchId } : {}) } : {}), eventId: event.eventId, eventType: event.type, speaker, host: event.host, eventTime: event.timestamp, ...(skew ? { clockSkewSuspected: true, claimedEventTime: skew.claimed } : {}), classification: event.classification, consentPolicyId: event.consentPolicyId, source: event.host, evidenceClass: speaker === 'user' ? 'user_authored' : 'agent_observation', ...(event.contentHash ? { contentHash: event.contentHash } : {}), ...(event.sourceRef ? { sourceRef: event.sourceRef } : {}), ...(event.agentId ? { agentId: event.agentId } : {}) }
+      metadata: { sessionId: session.id, hostSessionId: event.sessionId, ...(typeof event.metadata?.project === 'string' ? { project: event.metadata.project } : {}), ...(typeof event.metadata?.cwdHash === 'string' ? { cwdHash: event.metadata.cwdHash } : {}), ...(typeof event.metadata?.projectKey === 'string' ? { projectKey: event.metadata.projectKey } : {}), ...(event.metadata?.routingState === 'pending' || event.metadata?.routingState === 'ignored' ? { routingState: event.metadata.routingState } : {}), ...(isChat ? { provider: registration.chatSource!.provider, sourceAccountId: registration.chatSource!.sourceAccountId, externalConversationId: event.metadata?.externalConversationId ?? '', externalMessageId: event.metadata?.externalMessageId ?? '', role: speaker, ...(typeof event.metadata?.externalProjectId === 'string' ? { externalProjectId: event.metadata.externalProjectId } : {}), ...(typeof event.metadata?.conversationTitle === 'string' ? { conversationTitle: event.metadata.conversationTitle } : {}), ...(typeof event.metadata?.eventTime === 'string' ? { sourceTimestamp: event.metadata.eventTime } : {}), ...(typeof event.metadata?.parentMessageId === 'string' ? { parentMessageId: event.metadata.parentMessageId } : {}), ...(typeof event.metadata?.branchId === 'string' ? { branchId: event.metadata.branchId } : {}) } : {}), eventId: event.eventId, eventType: event.type, speaker, host: event.host, eventTime: event.timestamp, ...(skew ? { clockSkewSuspected: true, claimedEventTime: skew.claimed } : {}), classification: event.classification, consentPolicyId: event.consentPolicyId, source: event.host, evidenceClass: speaker === 'user' ? 'user_authored' : 'agent_observation', ...(event.contentHash ? { contentHash: event.contentHash } : {}), ...(event.sourceRef ? { sourceRef: event.sourceRef } : {}), ...(event.agentId ? { agentId: event.agentId } : {}) }
     });
     if (event.type === 'task.completed') await new IntelligenceEngine(owner).enqueue('reflect', { scope: session.scope, objectIds: [session.id, doc.id] });
-    return { status: 'ingested', objectId: doc.id };
+    return { status: 'ingested', objectId: doc.id, ...(routingFallback ? { routingFallback: true } : {}) };
   } catch (e) {
     if (e instanceof MDBError && ['NOT_FOUND_OR_FORBIDDEN', 'INVALID_INPUT'].includes(e.code)) return { status: 'rejected', reason: e.code === 'NOT_FOUND_OR_FORBIDDEN' ? 'principal has no write access to the workspace' : 'invalid event content' };
     throw e;
@@ -326,12 +374,12 @@ export async function waitForDrainIdle(root: string, timeoutMs = 30_000): Promis
   const until = Date.now() + timeoutMs;
   for (;;) { if (!(await drainBusy(root))) return; if (Date.now() > until) throw new Error('a background memory drain is still running'); await new Promise(r => setTimeout(r, 50)); }
 }
-export interface DrainResult { processed: number; ingested: number; duplicates: number; rejected: number; deferred: number; skipped?: string }
+export interface DrainResult { processed: number; ingested: number; duplicates: number; rejected: number; deferred: number; routingFallbacks?: number; skipped?: string }
 /** Drains the spool oldest-first. Transient failures leave the event queued; permanent ones are moved to `rejected` with a reason only (no content retained). */
 export async function drainSpool(root: string, options: { limit?: number; signal?: AbortSignal } = {}): Promise<DrainResult> {
   try {
     const result = await withDrainLock(root, async () => {
-      const out: DrainResult = { processed: 0, ingested: 0, duplicates: 0, rejected: 0, deferred: 0 };
+      const out: DrainResult = { processed: 0, ingested: 0, duplicates: 0, rejected: 0, deferred: 0, routingFallbacks: 0 };
       // Events enqueued while this drain was working skipped their own drain (the lock was held), so look again before releasing, a bounded number of times.
       // Retry after a pass only when records were actually removed. Deferred entries
       // stay queued for a later invocation (for example after an ACL/project mapping
@@ -354,6 +402,7 @@ async function drainPass(root: string, options: { limit?: number; signal?: Abort
       let outcome: IngestOutcome;
       try { outcome = await ingestRecord(root, record); } catch { out.deferred++; continue; /* transient (lock busy, I/O): keep it queued */ }
       out.processed++;
+      if (outcome.status !== 'rejected' && outcome.routingFallback) out.routingFallbacks = (out.routingFallbacks ?? 0) + 1;
       if (outcome.status === 'rejected') { out.rejected++; await fs.writeFile(dir(root, 'rejected', name), JSON.stringify({ reason: outcome.reason, eventId: String(record.event?.eventId ?? ''), type: String(record.event?.type ?? '') })); }
       else if (outcome.status === 'duplicate') out.duplicates++; else out.ingested++;
       await fs.rm(file, { force: true });

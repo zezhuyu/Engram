@@ -484,7 +484,7 @@ test('passively captured user messages feed profile extraction incrementally, ah
   const settings = path.join(await tempDir(t, 'cfg'), 'settings.json'); const adapter = createAdapter('claude-code', { root, settingsPath: settings });
   const installed = await adapter.install({ consent: true, principalId: 'cc', workspaceId: 'proj', capture: ['session.start', 'user.message', 'assistant.message', 'tool.result'] }); const reg = (await readRegistration(root, installed.registrationId!))!;
   const p = await claudePayloads();
-  const feed = async (name: string, over: Record<string, unknown>) => { const event = eventFromHostPayload(reg, { ...p[name]!, ...over })!; assert.equal((await ingestRecord(root, { registrationId: reg.id, event })).status, 'ingested'); };
+  const feed = async (name: string, over: Record<string, unknown>) => { const event = eventFromHostPayload(reg, { ...p[name]!, cwd: undefined, ...over })!; assert.equal((await ingestRecord(root, { registrationId: reg.id, event })).status, 'ingested'); };
   await feed('Stop', { last_assistant_message: 'I think the user wants everything in one giant file.' });
   await feed('UserPromptSubmit', { prompt: 'Please split the code into small modules; I dislike giant files.', prompt_id: 'a' });
   const wikiNote = await vault.put({ scope: wiki, kind: 'wiki_page', title: 'Modularity', body: 'Small modules improve testability.' });
