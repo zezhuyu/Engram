@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
+import { spawnSync } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
+import { resolve as resolvePath } from 'node:path';
 import type { IncomingMessage } from 'node:http';
 import { readHttpBody } from '../../packages/mcp/index.js';
 import { FairRequestAdmission } from '../../packages/mcp/http-admission.js';
@@ -58,4 +61,11 @@ test('an interrupted request releases its admission permit, so the same principa
   await new Promise(resolve => setImmediate(resolve));
   waiting.emit('data', Buffer.from('{"ok":true}')); waiting.readableEnded = true; waiting.emit('end');
   assert.deepEqual(await second, { ok: true });
+});
+
+test('the body timeout keeps a process with nothing else alive running until it fires (CI has no other handles)', () => {
+  const module = pathToFileURL(resolvePath('dist/packages/mcp/index.js')).href;
+  const script = `import { EventEmitter } from 'node:events'; const { readHttpBody } = await import(${JSON.stringify(module)}); const request = new EventEmitter(); request.headers = {}; request.readableEnded = false; request.pause = () => undefined; try { await readHttpBody(request, 1024, 40); console.log('resolved'); } catch (error) { console.log('status ' + error.statusCode); }`;
+  const run = spawnSync(process.execPath, ['--input-type=module', '-e', script], { encoding: 'utf8', timeout: 20_000 });
+  assert.equal(run.status, 0, run.stderr); assert.equal(run.stdout.trim(), 'status 408', 'the timeout fired instead of the process exiting early');
 });

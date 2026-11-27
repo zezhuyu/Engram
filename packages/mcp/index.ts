@@ -297,7 +297,8 @@ export function readHttpBody(request: IncomingMessage, limit = MAX_HTTP_BODY, ti
     function onError(error: Error) { reject(error); }
     function onAbort() { if (!request.readableEnded) reject(Object.assign(new Error('Client closed the connection before the request body was complete'), { statusCode: 400, clientAborted: true })); }
     request.on('data', onData); request.on('end', onEnd); request.on('error', onError); request.on('aborted', onAbort); request.on('close', onAbort);
-    timer = setTimeout(() => reject(Object.assign(new Error('Request body was not received in time'), { statusCode: 408 })), timeoutMs); timer.unref();
+    // Not unref'd: while a read is in flight the timeout is the only thing that can settle it, and an unref'd timer lets a process with nothing else alive exit with the promise unresolved.
+    timer = setTimeout(() => reject(Object.assign(new Error('Request body was not received in time'), { statusCode: 408 })), timeoutMs);
   });
 }
 function jsonResponse(response: ServerResponse, status: number, body?: unknown, headers: Record<string, string> = {}): void {
