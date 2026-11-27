@@ -70,9 +70,6 @@ jobs:
       - run: npm ci && npm run verify && npm run verify:unix && npm run verify:query
       - run: node --test tests/macos-packaging.test.mjs
       - run: npm run verify:acid && npm run verify:security && npm run verify:search && npm run verify:intelligence && npm run verify:recovery && npm run verify:platform && npm run verify:memory && npm run verify:profile && npm run verify:wiki && npm run verify:dream && npm run verify:adaptive && npm run verify:query && npm run verify:unix
-      - name: Suite reports were produced
-        if: success()
-        run: ls verification/*/report.json verification/*/source-evidence.json > /dev/null
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -80,8 +77,7 @@ jobs:
           path: |
             verification/*/report.json
             verification/*/source-evidence.json
-          # An earlier failing step means no reports exist; that must not add a second, misleading artifact error. The step above fails the job when reports are missing after a green run.
-          if-no-files-found: warn
+          if-no-files-found: error
           retention-days: 7
 
   exported-source:
