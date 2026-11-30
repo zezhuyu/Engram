@@ -318,6 +318,33 @@ export async function createDashboardServer(options: DashboardOptions): Promise<
   const sourceFlights = new Map<string, Promise<unknown>>();
   const urlNoteJobs = new Map<string, UrlNoteJob>(), urlNoteControllers = new Map<string, AbortController>(); let activeUrlNoteJob: string | undefined;
   const rates = new Map<string, { start: number; count: number }>();
+  const PENDING_COUNT_TTL_MS = 30_000, PENDING_COUNT_WAIT_MS = 1_500;
+  const pendingProjectCounts: { at: number; counts?: Map<string, number> } = { at: 0 };
+  let pendingProjectCountFlight: Promise<void> | undefined;
+  const refreshPendingProjectCounts = (engram: Engram): Promise<void> => {
+    pendingProjectCountFlight ??= (async () => {
+      try {
+        const query = await engram.queries.run({
+          version: 1, from: 'documents', scope: { workspace: 'personal', includeShared: false },
+          where: { op: 'and', args: [
+            { op: 'eq', field: 'meta.routingState', value: 'pending' },
+            { op: 'exists', field: 'meta.projectKey' }
+          ] },
+          pipe: [{ op: 'group', fields: ['meta.projectKey'], aggregates: { count: { op: 'count' } } }],
+          limit: 2000
+        }, { maxDocuments: 200_000, maxRows: 2_000, deadlineMs: 60_000 });
+        const counts = new Map<string, number>();
+        for (const row of query.rows as Array<Record<string, unknown>>) {
+          const key = typeof row['meta.projectKey'] === 'string' ? row['meta.projectKey'] : typeof row.meta === 'string' ? row.meta : undefined;
+          const count = Number(row.count ?? row['count']);
+          if (key && Number.isSafeInteger(count) && count > 0) counts.set(key, count);
+        }
+        pendingProjectCounts.counts = counts; pendingProjectCounts.at = Date.now();
+      } catch { /* keep the last counts; the page shows them as unavailable until a refresh succeeds */ }
+      finally { pendingProjectCountFlight = undefined; }
+    })();
+    return pendingProjectCountFlight;
+  };
   const failedTokens = new Map<string, { start: number; count: number }>();
   let passwordSet = await passwordIsSet(stateRoot, options.authLocation);
   const authFile = await passwordFilePath(stateRoot, options.authLocation);
@@ -966,25 +993,17 @@ export async function createDashboardServer(options: DashboardOptions): Promise<
       try {
         if (req.method === 'GET' && path === '/api/agent-projects') {
           const projects = await registry.list();
-          const pendingCounts = new Map<string, number>();
-          // Metadata reads are capped so a large vault cannot make this dashboard endpoint unbounded.
-          const query = await options.engram.queries.run({
-            version: 1, from: 'documents', scope: { workspace: 'personal', includeShared: false },
-            where: { op: 'and', args: [
-              { op: 'eq', field: 'meta.routingState', value: 'pending' },
-              { op: 'exists', field: 'meta.projectKey' }
-            ] },
-            pipe: [{ op: 'group', fields: ['meta.projectKey'], aggregates: { count: { op: 'count' } } }],
-            limit: 2000
-          }, { maxDocuments: 10_000, maxRows: 2_000, deadlineMs: 2_000 });
-          for (const row of query.rows as Array<Record<string, unknown>>) {
-            const key = typeof row['meta.projectKey'] === 'string' ? row['meta.projectKey'] : typeof row.meta === 'string' ? row.meta : undefined;
-            const count = Number(row.count ?? row['count']);
-            if (key && Number.isSafeInteger(count) && count > 0) pendingCounts.set(key, count);
+          // The pending count scans the personal workspace, which grows with passive capture and can take longer than a request should wait.
+          // Counts are cached briefly and refreshed in the background; the page loads immediately and shows "counting" until they exist.
+          const now = Date.now();
+          if (!pendingProjectCounts.counts || now - pendingProjectCounts.at >= PENDING_COUNT_TTL_MS) {
+            await Promise.race([refreshPendingProjectCounts(options.engram), new Promise(resolve => setTimeout(resolve, PENDING_COUNT_WAIT_MS))]);
           }
-          return send(res, 200, { projects: projects.map(project => ({ ...project, pendingEventCount: pendingCounts.get(project.key) ?? 0 })), workspaces: await options.engram.listWorkspaces() });
+          const counts = pendingProjectCounts.counts;
+          return send(res, 200, { projects: projects.map(project => ({ ...project, pendingEventCount: counts ? (counts.get(project.key) ?? 0) : null })), workspaces: await options.engram.listWorkspaces() });
         }
         if (req.method !== 'POST') return fail(res, 405, 'METHOD_NOT_ALLOWED', 'Method not allowed');
+        pendingProjectCounts.at = 0;
         const action = /^\/api\/agent-projects\/(link|remap|unlink|ignore|backfill)$/.exec(path)?.[1];
         if (!action) return fail(res, 404, 'NOT_FOUND', 'Not found');
         let body: any;

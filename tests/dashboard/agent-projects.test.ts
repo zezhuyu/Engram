@@ -139,3 +139,20 @@ test('agent project APIs remain local-only from LAN peers', { skip: lan ? false 
     assert.equal((await response.json() as any).error.code, 'LOCAL_ONLY');
   }
 });
+
+test('a pending-count scan that exceeds its limits never turns the projects page into a 500', async t => {
+  const v = await disposableVault(), dashboard = await createDashboardServer({ engram: v.engram, idleMs: 60_000 });
+  t.after(async () => { await dashboard.close(); await v.cleanup(); });
+  await v.engram.agentProjects.ensureRegistry();
+  await v.engram.agentProjects.observe('big', { displayName: 'Big', host: 'codex' });
+  const queries = v.engram.queries as unknown as { run: (...args: unknown[]) => Promise<unknown> };
+  const original = queries.run.bind(queries); let fail = true;
+  queries.run = async (...args: unknown[]) => { if (fail) throw Object.assign(new Error('Query exceeded its 2000 ms deadline'), { code: 'RESOURCE_LIMIT' }); return original(...args); };
+  const first = await call(dashboard.port, dashboard.token, '/api/agent-projects');
+  assert.equal(first.status, 200, JSON.stringify(first.body));
+  assert.equal(first.body.projects.find((item: any) => item.key === 'big').pendingEventCount, null, 'counts are reported as unavailable, not as zero');
+  fail = false;
+  const second = await call(dashboard.port, dashboard.token, '/api/agent-projects');
+  assert.equal(second.status, 200);
+  assert.equal(second.body.projects.find((item: any) => item.key === 'big').pendingEventCount, 0, 'counts return once a scan succeeds');
+});

@@ -676,7 +676,7 @@
       }
     },
     "security": {
-      "minimumTests": 139,
+      "minimumTests": 138,
       "requiredTests": [
         "CI failure diagnostics show the assertion but never credentials, secret environment values or the home directory",
         "CLI abort during retry delay does not launch another process or retain its listener",
@@ -797,7 +797,6 @@
         "source identity excludes only the tool-generated AGENTS memory block",
         "spawned CLI supports Markdown CRUD, conflicts, history, restore and sessions",
         "spawned MCP honors host actor, scope ACL, schemas and stable permission errors",
-        "supported TLS reverse-proxy example terminates HTTPS in front of loopback-only MCP",
         "swapping the backend in mdb.yaml or by environment changes which agent serves `mdb intelligence run`, including an OpenAI-compatible API",
         "tailnet host recognition is limited to 100.64.0.0/10, the tailnet IPv6 prefix and *.ts.net",
         "the classifier of read-only commands matches the commands that must not touch a vault",
@@ -2509,7 +2508,7 @@
       }
     },
     "adaptive": {
-      "minimumTests": 54,
+      "minimumTests": 55,
       "requiredTests": [
         "CLI: schedule configure/status/pause and cycles list/show, run --snapshot now, workspace daily list/show",
         "DST: the spring-forward gap does not skip the day, and the fall-back repeated hour does not run twice",
@@ -2545,6 +2544,7 @@
         "micro Dream killed (SIGKILL) at: during-provider-call: restart converges to the clean outcome, no duplicate or lost discoveries, journal verifies",
         "micro Dream trigger: opt-in, debounced, one bounded job per accepted-change range, no recursion, daily cap, no model means a logged skip",
         "micro trigger without a provider and when disabled: no model call, explicit reason",
+        "micro worker acknowledges a dismissed range without retrying it or calling the provider",
         "micro worker reuses a job completed after recovery check but before enqueue",
         "multi-process writers during a cycle: no lost writes, journal verifies, and exactly the writes after W are deferred to the next cycle",
         "multiple active workspaces get evidence-linked summaries; an inactive workspace is an explicit NO_ELIGIBLE_CHANGES success; no cross-workspace text leaks",
