@@ -13,6 +13,9 @@ on:
         default: false
 permissions:
   contents: read
+env:
+  # onnxruntime-node's install script downloads optional GPU (CUDA) binaries from a Microsoft CDN. CI uses the CPU runtime bundled in the package, and a timeout on that download failed `npm ci`.
+  ONNXRUNTIME_NODE_INSTALL: skip
 jobs:
   linux-gnu:
     name: Linux (GNU coreutils, gawk, GNU sed)
@@ -169,6 +172,8 @@ jobs:
 
   release-qualification:
     name: Release qualification
+    # The full-intelligence-beta gate is NO-GO by design until real-model, real-host and physical power-loss evidence exists. Untagged pushes report it without failing the run (packages still build once the test jobs pass); a version tag must pass it, and publish-release requires an actual `success` result.
+    continue-on-error: ${{ !startsWith(github.ref, 'refs/tags/v') }}
     needs: [linux-gnu, linux-reliability, macos]
     runs-on: ubuntu-24.04
     env:
@@ -216,6 +221,7 @@ jobs:
   publish-release:
     name: Publish client and server installers as direct release assets
     needs: [package-apps, release-qualification]
+    if: ${{ needs.package-apps.result == 'success' && needs.release-qualification.result == 'success' && startsWith(github.ref, 'refs/tags/v') }}
     runs-on: ubuntu-24.04
     environment: engram-release
     permissions:

@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { promises as fs } from 'node:fs';
+import fsSync, { promises as fs } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -81,9 +81,16 @@ export function userHookCommand(host: string, registrationId: string, node = pro
 const ownedBy = (entry: HookEntry, ids: Set<string>): boolean => entry.hooks?.some(h => typeof h.command === 'string' && [...ids].some(id => h.command.includes(`${MARKER}${id}`) || h.command.includes(`${REMOTE_MARKER}${id}`)));
 const anyOwned = (entry: HookEntry, root: string): boolean => entry.hooks?.some(h => typeof h.command === 'string' && h.command.includes(MARKER) && h.command.includes(`--root ${JSON.stringify(root)}`));
 
+/** A throwaway (temp-dir) vault must never install hooks into a settings file outside the temp dir: tests and debug scripts have clobbered the real ~/.claude/settings.json this way. */
+function assertNotTempRootInRealHome(root: string, settingsPath: string): void {
+  const real = (p: string): string => { const abs = path.resolve(p); try { return fsSync.realpathSync.native(abs); } catch { const parent = path.dirname(abs); return parent === abs ? abs : path.join(real(parent), path.basename(abs)); } };
+  const tmp = real(os.tmpdir());
+  const within = (child: string) => { const r = path.relative(tmp, real(child)); return !!r && !r.startsWith('..') && !path.isAbsolute(r); };
+  if (within(root) && !within(settingsPath)) throw new MDBError('INVALID_INPUT', `Refusing to install hooks for a temporary root (${root}) into ${settingsPath}; pass an isolated settingsPath/HOME`);
+}
 export class HookFileAdapter implements HarnessAdapter {
   readonly id: string; private readonly spec: HostSpec; readonly settingsPath: string;
-  constructor(host: 'claude-code' | 'codex', private readonly options: { root: string; settingsPath?: string }) { this.spec = HOSTS[host]; this.id = host; this.settingsPath = path.resolve(options.settingsPath ?? path.join(home(), this.spec.defaultSettings)); }
+  constructor(host: 'claude-code' | 'codex', private readonly options: { root: string; settingsPath?: string }) { this.spec = HOSTS[host]; this.id = host; this.settingsPath = path.resolve(options.settingsPath ?? path.join(home(), this.spec.defaultSettings)); assertNotTempRootInRealHome(options.root, this.settingsPath); }
   async detect() {
     const found = !!findExecutable(this.spec.executable); const flag = await this.spec.featureCheck?.();
     const hasFile = await fs.stat(this.settingsPath).then(() => true, () => false);
