@@ -1,4 +1,7 @@
 import test from 'node:test';
+import { promises as fs } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import assert from 'node:assert/strict';
 import { disposableVault } from '../helpers/disposable-vault.js';
 import { createAdapter, eventFromHostPayload, ingestRecord, readRegistration, drainSpool, enqueueEvent, spoolStats, createRegistration, recordExplicit } from '../../packages/memory/index.js';
@@ -11,7 +14,9 @@ async function setup(t: T) {
   await vault.createWorkspace('source', ''); await vault.createWorkspace('target', '');
   await new AgentProjectRegistry(vault).ensureRegistry();
   await vault.grant('personal', 'agent-routing', ['read', 'write']);
-  const adapter = createAdapter('codex', { root });
+  // Never let a test install hooks into the real home (~/.codex/hooks.json): use an isolated settings file.
+  const settingsDir = await fs.mkdtemp(path.join(os.tmpdir(), 'engram-routing-hooks-')); t.after(() => fs.rm(settingsDir, { recursive: true, force: true }));
+  const adapter = createAdapter('codex', { root, settingsPath: path.join(settingsDir, 'hooks.json') });
   const installed = await adapter.install({ consent: true, principalId: 'agent-routing', workspaceId: 'personal' });
   const registration = (await readRegistration(root, installed.registrationId!))!;
   return { root, vault, registration };

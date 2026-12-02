@@ -31,7 +31,10 @@ test('release qualification always follows platform verification, while publicat
   assert.match(workflow, /tags:\s*\['v\*'\]/, 'only explicit version tags trigger release qualification');
   assert.match(workflow, /workflow_dispatch:[\s\S]*?authorize_release:[\s\S]*?type:\s*boolean[\s\S]*?required:\s*true[\s\S]*?default:\s*false/, 'manual publication requires a reviewable affirmative input');
   assert.doesNotMatch(qualification!.split('    steps:')[0]!, /^\s+if:/m, 'qualification is not gated by event or ref');
-  assert.doesNotMatch(publish!.split('    steps:')[0]!, /^\s+if:/m, 'publication job is not conditionally skipped before its in-job safety checks');
+  // The publish job may only be skipped by a condition that is stricter than needs: success, never a looser one.
+  const publishHeader = publish!.split('    steps:')[0]!;
+  assert.match(publishHeader, /^\s+if:.*needs\.package-apps\.result == 'success'.*needs\.release-qualification\.result == 'success'.*startsWith\(github\.ref, 'refs\/tags\/v'\)/m, 'publication job runs only for version tags after packaging and qualification actually succeeded');
+  assert.doesNotMatch(publishHeader, /always\(\)|failure\(\)|cancelled\(\)/, 'publication condition never overrides a failed dependency');
   assert.match(qualification!, /needs:\s*\[linux-gnu,\s*linux-reliability,\s*macos\]/, 'qualification follows the required platform checks');
   assert.match(qualification!, /name: Require a semantic version tag[\s\S]*?if:\s*startsWith\(github\.ref,\s*'refs\/tags\/v'\)/, 'semantic-version reachability check applies only to version tags');
   assert.match(qualification!, /name: Record untagged commit qualification[\s\S]*?::notice::Qualification run for untagged commit/, 'untagged qualification is clearly reported');
