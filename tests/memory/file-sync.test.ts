@@ -2,6 +2,7 @@ import '../helpers/isolate-user-state.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
+import { once } from 'node:events';
 import { mkdtemp, mkdir, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path, { resolve } from 'node:path';
@@ -29,7 +30,15 @@ async function liveServer(t: Cleanup) {
   const { root } = await disposableVault(t); const owner = new Engram(root); await owner.createWorkspace('proj');
   const credential = await createHttpCredential(owner.vault, 'agent-1', ['workspace:proj:read', 'workspace:proj:write']); await owner.vault.grant('proj', 'agent-1', ['read', 'write']);
   const state = { current: await startServer(root) }; const port = Number(new URL(state.current.url).port);
-  const stop = async () => { if (state.current.child.exitCode === null) { state.current.child.kill('SIGTERM'); await new Promise<void>(r => state.current.child.once('exit', () => r())); } };
+  const stop = async () => {
+    const { child } = state.current;
+    if (child.exitCode !== null || child.signalCode !== null) return;
+    const exited = once(child, 'exit');
+    child.kill('SIGTERM');
+    const [code, signal] = await exited;
+    assert.equal(signal, null, 'the ready server handles SIGTERM');
+    assert.equal(code, 0, 'the server shuts down cleanly');
+  };
   t.after(stop);
   process.env.ENGRAM_SYNC_TOKEN = credential.token; t.after(() => { delete process.env.ENGRAM_SYNC_TOKEN; });
   return { root, owner, token: credential.token, get url() { return state.current.url; }, stop, restart: async () => { await stop(); state.current = await startServer(root, port); } };
@@ -164,6 +173,7 @@ test('local mode syncs into the local vault, and init records consent separately
 test('the queued copy is what gets delivered: a file edited, then deleted, while the server was down still reaches it as written, and the local snapshot is deleted afterwards', async t => {
   const server = await liveServer(t); const { dir, binding, ctx } = await project(t, server); const file = path.join(dir, 'notes', 'queued.md');
   await writeFile(file, '# Queued\nVersion that was queued while offline.\n'); await server.stop();
+  await server.stop();
   assert.equal((await syncFile(ctx, 'notes/queued.md')).status, 'QUEUED_OFFLINE');
   const entries = await readdir(path.join(dir, '.engram', 'sync-queue')); assert.equal(entries.length, 1);
   assert.match(await readFile(path.join(dir, '.engram', 'sync-queue', entries[0]!), 'utf8'), /Version that was queued while offline/, 'the queue entry holds the content itself');

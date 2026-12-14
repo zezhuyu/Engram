@@ -604,8 +604,6 @@ async function runHttp(root: string, toolsForActor: (actor: ActorContext) => Too
   const refreshSearchIndex = () => { void indexMaintainer.search.refreshSearchIndex().catch(() => undefined); };
   refreshSearchIndex();
   const refreshIndex = setInterval(refreshSearchIndex, 5_000); refreshIndex.unref();
-  const address = server.address();
-  process.stderr.write(`MCP HTTP listening at http://${host}:${typeof address === 'object' && address ? address.port : port}/mcp\n`);
   await new Promise<void>((resolveClose, reject) => {
     let closing = false;
     let shutdownDeadline: NodeJS.Timeout | undefined;
@@ -636,6 +634,8 @@ async function runHttp(root: string, toolsForActor: (actor: ActorContext) => Too
       });
     };
     server.once('error', reject); process.once('SIGINT', close); process.once('SIGTERM', close);
+    const address = server.address();
+    process.stderr.write(`MCP HTTP listening at http://${host}:${typeof address === 'object' && address ? address.port : port}/mcp\n`);
   });
 }
 

@@ -64,7 +64,7 @@ test('installer publication follows platform verification and requires a signed 
 test('macOS suite reports remain available for QA', () => {
   const workflow = readFileSync(path.join(root, '.github/workflows/ci.yml'), 'utf8');
   const macos = /  macos:\n([\s\S]*?)(?=\n  [a-zA-Z0-9_-]+:|$)/.exec(workflow)?.[1] ?? '';
-  assert.match(macos, /name: suite-reports-darwin[\s\S]*?path: \|[\s\S]*?verification\/\*\/report\.json[\s\S]*?if-no-files-found: error/);
+  assert.match(macos, /if: always\(\)[\s\S]*?name: suite-reports-darwin[\s\S]*?path: \|[\s\S]*?verification\/\*\/report\.json[\s\S]*?if-no-files-found: warn/);
   for (const suite of ['acid', 'security', 'search', 'intelligence', 'recovery', 'platform', 'memory', 'profile', 'wiki', 'dream', 'adaptive', 'query', 'unix']) assert.ok(macos.includes(`npm run verify:${suite}`), `macOS runs verify:${suite}`);
 });
 
