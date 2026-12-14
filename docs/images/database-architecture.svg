@@ -1,53 +1,76 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="640" viewBox="0 0 1120 640" role="img" aria-labelledby="title desc">
-  <title id="title">Engram vault architecture</title>
-  <desc id="desc">The server enforces workspace, collection, and global permissions. The vault contains workspaces and their collections, as well as individually scoped global wiki, shared, profile, and discoveries areas. Markdown revisions, imported originals, and the committed journal are canonical. Search indexes and navigation can be rebuilt.</desc>
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="698" viewBox="0 0 960 698" role="img" aria-labelledby="title desc">
+  <title id="title">Inside the Engram vault</title>
+  <desc id="desc">Engram checks access to project workspaces, their optional collections, and global buckets. Markdown revisions, imported originals, and the committed journal are canonical. Search indexes and navigation can be rebuilt from the vault.</desc>
   <defs>
-    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="10" markerHeight="10" orient="auto">
-      <path d="M1 1l7 4-7 4" fill="none" stroke="#6554b4" stroke-width="1.6"/>
+    <linearGradient id="background" x2="1" y2="1" gradientUnits="objectBoundingBox">
+      <stop stop-color="#101d36"/><stop offset="1" stop-color="#21183e"/>
+    </linearGradient>
+    <linearGradient id="canonical" x2="1">
+      <stop stop-color="#20365a"/><stop offset="1" stop-color="#302550"/>
+    </linearGradient>
+    <marker id="arrow" viewBox="0 0 10 10" markerWidth="8" markerHeight="8" refX="8" refY="5" orient="auto">
+      <path d="m2 1 5 4-5 4" fill="none" stroke="#91a9dc" stroke-width="1.4"/>
     </marker>
-    <style>
-      text { font-family: system-ui,sans-serif; fill: #201c35; }
-      .title { font-size: 37px; font-weight: 720; }
-      .name { font-size: 25px; font-weight: 680; }
-      .detail { font-size: 19px; fill: #514966; }
-      .label { font-size: 19px; font-weight: 650; }
-    </style>
   </defs>
-  <rect width="1120" height="640" rx="24" fill="#f6f4fb"/>
-  <text x="56" y="71" class="title">Inside the Engram vault</text>
-  <rect x="56" y="105" width="1008" height="58" rx="13" fill="#2e2454"/>
-  <text x="560" y="142" text-anchor="middle" class="detail" style="fill:#fff">Server access checks · Workspace, collection, and global permissions</text>
 
-  <g fill="#fff" stroke="#d9d1ea" stroke-width="2">
-    <rect x="56" y="188" width="496" height="170" rx="17"/>
-    <rect x="568" y="188" width="496" height="170" rx="17"/>
-  </g>
-  <text x="78" y="228" class="name">Workspace buckets</text>
-  <text x="78" y="257" class="detail">Project memory, with optional collections</text>
-  <text x="590" y="228" class="name">Global buckets</text>
-  <text x="590" y="257" class="detail">Each area has its own permissions</text>
-  <g fill="#eee8f8">
-    <rect x="78" y="283" width="216" height="48" rx="10"/>
-    <rect x="306" y="283" width="224" height="48" rx="10"/>
-    <rect x="590" y="283" width="74" height="48" rx="10"/>
-    <rect x="672" y="283" width="94" height="48" rx="10"/>
-    <rect x="774" y="283" width="92" height="48" rx="10"/>
-    <rect x="874" y="283" width="166" height="48" rx="10"/>
-  </g>
-  <g class="label" text-anchor="middle">
-    <text x="186" y="314">Research</text>
-    <text x="418" y="314">Engineering</text>
-    <text x="627" y="314">Wiki</text>
-    <text x="719" y="314">Shared</text>
-    <text x="820" y="314">Profile</text>
-    <text x="957" y="314">Discoveries</text>
-  </g>
+  <rect width="960" height="698" rx="24" fill="url(#background)"/>
+  <g font-family="Arial, sans-serif" fill="#f2f5ff">
+    <text x="48" y="65" font-size="39" font-weight="700">Inside the Engram vault</text>
+    <text x="48" y="99" font-size="23" fill="#bbc9ec">One vault, with separate access for projects and shared knowledge.</text>
 
-  <rect x="56" y="376" width="1008" height="83" rx="15" fill="#e9e1f9" stroke="#c5b8e3" stroke-width="2"/>
-  <text x="560" y="413" text-anchor="middle" class="name">Canonical storage</text>
-  <text x="560" y="441" text-anchor="middle" class="detail">Markdown revisions · Preserved imported files · Committed journal</text>
-  <path d="M560 465v55" fill="none" stroke="#6554b4" stroke-width="2.5" marker-end="url(#arrow)"/>
-  <text x="581" y="499" class="detail">Rebuild from the vault</text>
-  <rect x="56" y="527" width="1008" height="59" rx="13" fill="#fff" stroke="#d9d1ea" stroke-width="2"/>
-  <text x="560" y="564" text-anchor="middle" class="label">Derived data · Search indexes, including optional SQLite, and navigation</text>
+    <rect x="48" y="127" width="864" height="57" rx="13" fill="#1a2a48" stroke="#475b86"/>
+    <g transform="translate(70 141)" stroke="#9ed9ff" stroke-width="2.2" fill="none" stroke-linejoin="round">
+      <path d="M4 12h20v16H4zM8 12V9a6 6 0 0 1 12 0v3M14 18v4"/>
+    </g>
+    <text x="110" y="163" font-size="23" font-weight="700">Server access checks</text>
+    <text x="890" y="162" text-anchor="end" font-size="20" fill="#bbc9ec">Workspace, collection, and global permissions</text>
+
+    <path d="M480 184v19M254 203h452M254 203v21M706 203v21" fill="none" stroke="#7288bd" stroke-width="2"/>
+    <g>
+      <rect x="48" y="224" width="412" height="207" rx="16" fill="#182945" stroke="#4b6997"/>
+      <path d="M76 265v-17h12l5 5h15v18H76z" fill="none" stroke="#9ed9ff" stroke-width="2.2" stroke-linejoin="round"/>
+      <text x="124" y="270" font-size="26" font-weight="700">Workspace buckets</text>
+      <text x="76" y="304" font-size="22" fill="#bbc9ec">Optional collections per project</text>
+      <g fill="#243e63">
+        <rect x="76" y="325" width="167" height="42" rx="8"/>
+        <rect x="253" y="325" width="179" height="42" rx="8"/>
+      </g>
+      <g font-size="21" font-weight="700" text-anchor="middle" fill="#d9eeff">
+        <text x="160" y="352">Research</text>
+        <text x="343" y="352">Engineering</text>
+      </g>
+      <text x="76" y="403" font-size="21" fill="#bbc9ec">Notes, decisions, tasks, handoffs</text>
+    </g>
+    <g>
+      <rect x="500" y="224" width="412" height="207" rx="16" fill="#282344" stroke="#6c6098"/>
+      <g transform="translate(530 247)" fill="none" stroke="#cbafff" stroke-width="2">
+        <circle cx="14" cy="13" r="12"/><ellipse cx="14" cy="13" rx="5" ry="12"/><path d="M2 13h24"/>
+      </g>
+      <text x="576" y="270" font-size="26" font-weight="700">Global buckets</text>
+      <text x="528" y="304" font-size="22" fill="#d4c6ea">Each bucket has its own permissions</text>
+      <g fill="#3d305e">
+        <rect x="528" y="325" width="173" height="37" rx="8"/>
+        <rect x="711" y="325" width="173" height="37" rx="8"/>
+        <rect x="528" y="373" width="173" height="37" rx="8"/>
+        <rect x="711" y="373" width="173" height="37" rx="8"/>
+      </g>
+      <g font-size="21" font-weight="700" text-anchor="middle" fill="#f0e3ff">
+        <text x="615" y="350">Wiki</text><text x="798" y="350">Shared</text>
+        <text x="615" y="398">Profile</text><text x="798" y="398">Discoveries</text>
+      </g>
+    </g>
+
+    <path d="M254 431v20h452v-20M480 451v20" fill="none" stroke="#7288bd" stroke-width="2"/>
+    <rect x="48" y="471" width="864" height="90" rx="15" fill="url(#canonical)" stroke="#758abc"/>
+    <g transform="translate(74 494)" stroke="#aed7ff" stroke-width="2.2" fill="none" stroke-linejoin="round">
+      <path d="M1 8l16-7 16 7-16 7zM1 15l16 7 16-7M1 22l16 7 16-7"/>
+    </g>
+    <text x="125" y="506" font-size="25" font-weight="700">Canonical storage</text>
+    <text x="125" y="537" font-size="22" fill="#cbd9f7">Markdown revisions, preserved imports, and the committed journal</text>
+    <path d="M480 567v29" fill="none" stroke="#91a9dc" stroke-width="2" marker-end="url(#arrow)"/>
+
+    <rect x="48" y="604" width="864" height="54" rx="13" fill="#1b2340" stroke="#6573a2" stroke-dasharray="5 4"/>
+    <text x="75" y="638" font-size="23" font-weight="700">Rebuildable data</text>
+    <text x="885" y="638" text-anchor="end" font-size="21" fill="#bbc9ec">Search indexes (including SQLite) and navigation</text>
+  </g>
 </svg>
