@@ -35,11 +35,12 @@ the vault and how remote clients should reach it. For Client, ask for the MCP
 endpoint and the location of its credential file. Ask whether to enable passive
 capture or Dream, and wait for my answers.
 
-Install the newest matching installer from GitHub Releases after verifying its
-SHA256SUMS entry, or tell me how to proceed from source if none matches. Configure
-the selected services and MCP connections with scoped credentials. Keep the
-vault path on the server in a server-backed setup. Give capture hooks the server
-connection, and enable them only with my consent.
+Install the newest matching installer from an approved version or a main branch
+preview on GitHub Releases after verifying its SHA256SUMS entry. If none matches,
+tell me how to proceed from source. Configure the selected services and MCP
+connections with scoped credentials. Keep the vault path on the server in a
+server-backed setup. Give capture hooks the server connection, and enable them
+only with my consent.
 
 Ask before using sudo, changing network exposure, editing shell startup files,
 enabling a remote model, or overwriting existing settings. Keep credentials out

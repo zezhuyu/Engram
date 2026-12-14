@@ -62,7 +62,7 @@ Download from <https://github.com/zezhuyu/Engram/releases>. You may do this your
 | macOS (Apple silicon, arm64) | `.dmg` containing `Engram Server.app` or `Engram Client.app` | Supported platform |
 | Linux (x64) | `.deb` | Best effort; the package does not enable the service for you |
 
-Releases are published as pre-releases, so GitHub's "latest release" endpoint and `/releases/latest` URL skip them. Pick the **newest** entry instead:
+Releases are published as pre-releases, so GitHub's "latest release" endpoint and `/releases/latest` URL skip them. Choose the newest approved version or the newest installer preview from `main` unless the user asks for a different branch. Each `build-*` preview names its branch and commit in the release notes:
 
 ```sh
 gh release list --repo zezhuyu/Engram --limit 5

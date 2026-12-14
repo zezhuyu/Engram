@@ -22,9 +22,24 @@ test('the package is private, has no publish configuration and no workflow publi
   const workflows = path.join(root, '.github/workflows'); for (const file of readdirSync(workflows)) { const text = readFileSync(path.join(workflows, file), 'utf8'); assert.doesNotMatch(text, /npm\s+publish|NPM_TOKEN|NODE_AUTH_TOKEN|registry-url/, `${file} must not publish to a registry`); }
 });
 
-test('installer publication follows platform verification and requires a signed version-tag authorization', () => {
+test('branch pushes publish installer previews, and version tags require signed authorization', () => {
   const workflow = readFileSync(path.join(root, '.github/workflows/ci.yml'), 'utf8');
+  const packaging = /  package-apps:\n([\s\S]*?)(?=\n  [a-zA-Z0-9_-]+:|$)/.exec(workflow)?.[1];
+  const preview = /  publish-push-preview:\n([\s\S]*?)(?=\n  [a-zA-Z0-9_-]+:|$)/.exec(workflow)?.[1];
   const publish = /  publish-release:\n([\s\S]*?)(?=\n  [a-zA-Z0-9_-]+:|$)/.exec(workflow)?.[1];
+  assert.ok(packaging && preview);
+  assert.match(workflow, /branches:\s*\['\*\*'\]/);
+  assert.match(packaging, /github\.event_name == 'push' && !github\.event\.deleted/);
+  assert.doesNotMatch(packaging, /^\s+needs:/m, 'QA cannot block packaging');
+  assert.match(preview, /needs: \[package-apps\]/);
+  assert.match(preview, /github\.event_name == 'push' && !github\.event\.deleted && startsWith\(github\.ref, 'refs\/heads\/'\)/);
+  assert.doesNotMatch(preview, /always\(\)|environment:|secrets\.|actions\/checkout/);
+  assert.match(preview, /contents: write/);
+  assert.match(preview, /--target "\$GITHUB_SHA"[\s\S]+--prerelease --latest=false/);
+  for (const role of ['client', 'server']) {
+    assert.ok(preview.includes(`engram-${role}-linux-x64-\${short_sha}.deb`));
+    assert.ok(preview.includes(`engram-${role}-darwin-arm64-\${short_sha}.dmg`));
+  }
   assert.ok(publish, 'publish-release job exists');
   assert.match(workflow, /tags:\s*\['v\*'\]/, 'version tags trigger the publication workflow');
   assert.match(workflow, /workflow_dispatch:[\s\S]*?authorize_release:[\s\S]*?type:\s*boolean[\s\S]*?required:\s*true[\s\S]*?default:\s*false/, 'manual publication requires a reviewable affirmative input');
@@ -33,7 +48,6 @@ test('installer publication follows platform verification and requires a signed 
   assert.match(publishHeader, /^\s+if:.*needs\.package-apps\.result == 'success'.*startsWith\(github\.ref, 'refs\/tags\/v'\)/m, 'publication job runs only for version tags after packaging succeeds');
   assert.doesNotMatch(publishHeader, /always\(\)|failure\(\)|cancelled\(\)/, 'publication condition never overrides a failed dependency');
   assert.doesNotMatch(workflow, /^  release-qualification:/m);
-  assert.match(workflow, /package-apps:[\s\S]*?needs:\s*\[linux-gnu,\s*linux-reliability,\s*macos\]/, 'packaging depends on platform tests');
   assert.match(publish!, /needs:\s*\[package-apps\]/);
   assert.match(publish!, /MDB_RELEASE_PROFILE:\s*installer-preview/, 'preview publication requires a distinct signed profile');
   assert.doesNotMatch(publish!, /verify:all|verify:release|release-report|qualification-evidence/);
@@ -52,7 +66,7 @@ test('installer publication follows platform verification and requires a signed 
   assert.match(readFileSync(path.join(root, 'scripts/verify-release.ts'), 'utf8'), /policy\.level === 'NOT_RELEASABLE'[^\n]*process\.exitCode = 1/, 'required selected-profile failures exit nonzero');
   assert.match(readFileSync(path.join(root, 'scripts/verify-release.ts'), 'utf8'), /'full-intelligence-beta'/, 'the default release profile is explicit');
   assert.match(readFileSync(path.join(root, 'docs/release-profile-contract.md'), 'utf8'), /local editable list is not proof/);
-  assert.match(publish!, /permissions:\s*\n\s+contents:\s+write/, 'write permission is scoped to the publish job');
+  assert.match(publish!, /permissions:\s*\n\s+contents:\s+write/, 'write permission is scoped to the publishing jobs');
   assert.match(workflow, /\npermissions:\s*\n\s+contents:\s+read/, 'all non-publish jobs receive only repository read access');
   const authorizationVerifier = readFileSync(path.join(root, 'scripts/verify-release-authorization.ts'), 'utf8');
   assert.match(authorizationVerifier, /const ref = process\.env\.GITHUB_REF;\nif \(!ref \|\| !\/\^refs\\\/tags\\\/v/, 'authorization rejects non-tag refs before reading release evidence');

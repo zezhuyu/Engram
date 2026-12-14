@@ -86,8 +86,7 @@ jobs:
 
   package-apps:
     name: Package client and server (${{ matrix.target }})
-    if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.authorize_release == true && startsWith(github.ref, 'refs/tags/v'))
-    needs: [linux-gnu, linux-reliability, macos]
+    if: (github.event_name == 'push' && !github.event.deleted) || (github.event_name == 'workflow_dispatch' && inputs.authorize_release == true && startsWith(github.ref, 'refs/tags/v'))
     strategy:
       fail-fast: false
       matrix:
@@ -97,7 +96,7 @@ jobs:
             os: linux
             arch: x64
           - target: darwin-arm64
-            runner: macos-14
+            runner: macos-latest
             os: darwin
             arch: arm64
     runs-on: ${{ matrix.runner }}
@@ -142,7 +141,42 @@ jobs:
           name: release-${{ matrix.target }}
           path: release/engram-*
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 7
+
+  publish-push-preview:
+    name: Publish push preview
+    needs: [package-apps]
+    if: github.event_name == 'push' && !github.event.deleted && startsWith(github.ref, 'refs/heads/')
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          path: release/assets
+          merge-multiple: true
+      - name: Publish installers for the pushed commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        working-directory: release/assets
+        run: |
+          set -euo pipefail
+          short_sha="${GITHUB_SHA::12}"
+          tag="build-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          assets=(
+            "engram-client-linux-x64-${short_sha}.deb"
+            "engram-server-linux-x64-${short_sha}.deb"
+            "engram-client-darwin-arm64-${short_sha}.dmg"
+            "engram-server-darwin-arm64-${short_sha}.dmg"
+          )
+          sha256sum "${assets[@]}" > SHA256SUMS
+          gh release create "$tag" "${assets[@]}" SHA256SUMS \
+            --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" \
+            --title "Engram preview ${short_sha}" \
+            --notes "Installer preview for ${GITHUB_REF_NAME} at ${GITHUB_SHA}. See the Actions run for QA results: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}." \
+            --prerelease --latest=false
 
   publish-release:
     name: Publish client and server installers as direct release assets
