@@ -33,7 +33,7 @@ function dreamSummary(run) {
     else {
         const lastCell = node('dd');
         if (last) {
-            lastCell.append(node('span', 'pill ' + (last.status === 'completed' ? 'state-ok' : last.status === 'failed' ? 'state-problem' : 'state-attention'), last.status), node('span', 'muted', ' · '), relativeTimeNode(last.startedAt), node('span', 'muted', ' · took ' + formatDuration(last.durationMs)));
+            lastCell.append(node('span', 'pill ' + (last.status === 'completed' ? 'state-ok' : last.status === 'failed' || last.status === 'blocked' ? 'state-problem' : 'state-attention'), last.status), node('span', 'muted', ' · '), relativeTimeNode(last.startedAt), node('span', 'muted', ' · elapsed ' + formatDuration(last.durationMs)));
         }
         else
             lastCell.append(node('span', 'muted', 'No run yet'));
@@ -473,7 +473,7 @@ catch (error) {
     startedCell.append(node('span', '', local + (scheduleLocal !== local ? ' · ' + last.timezone + ': ' + scheduleLocal : '')), node('span', 'muted', ' · '), relativeTimeNode(last.startedAt));
     lines.append(node('dt', '', 'Started'), startedCell, node('dt', '', 'Status'), node('dd'));
     lines.lastChild.append(badge);
-    lines.append(node('dt', '', 'Duration'), node('dd', '', formatDuration(last.durationMs)), node('dt', '', 'Provider'), node('dd', '', last.provider || 'Unavailable'), node('dt', '', 'Counts'), node('dd', '', last.documentsConsidered + ' documents · ' + last.proposalsCreated + ' proposals · ' + last.insightsAccepted + ' accepted'));
+    lines.append(node('dt', '', 'Elapsed (includes retry waits)'), node('dd', '', formatDuration(last.durationMs)), node('dt', '', 'Provider'), node('dd', '', last.provider || 'Unavailable'), node('dt', '', 'Counts'), node('dd', '', last.documentsConsidered + ' documents in snapshot · ' + last.proposalsCreated + ' proposals · ' + last.insightsAccepted + ' accepted'));
     if (last.failureReason)
         lines.append(node('dt', '', 'Reason'), node('dd', '', last.failureReason));
     previous.append(lines);
@@ -500,7 +500,7 @@ else {
 }
 else
     gridRun.append(previous, next); schedule.append(gridRun); const historyLink = node('a', '', 'View cycle history'); historyLink.href = '#jobs'; const runs = run.runs || []; if (runs.length) {
-    const table = dataTable('Last five runs', ['Time', 'Kind', 'Status', 'Duration'], runs.map(item => [new Date(item.startedAt).toLocaleString() + ' · ' + item.timezone, item.kind, item.status, item.durationMs === null ? 'Running' : formatDuration(item.durationMs)]));
+    const table = dataTable('Last five runs', ['Time', 'Kind', 'Status', 'Elapsed'], runs.map(item => [new Date(item.startedAt).toLocaleString() + ' · ' + item.timezone, item.kind, item.status, item.durationMs === null ? 'Running' : formatDuration(item.durationMs)]));
     schedule.append(table);
 } schedule.append(historyLink); if (dreamRelativeTimer)
     clearInterval(dreamRelativeTimer); dreamRelativeTimer = setInterval(tickRelativeTimes, 60000); const d = status.dream || {}, w = status.wiki || {}; const grid = node('div', 'detail-grid'); grid.append(metricPanel('Dream', [['Learning families', fmt(d.families)], ['Recorded outcomes', fmt(d.outcomes)], ['Configured', status.config?.dreamEnabled ? 'Enabled' : 'Disabled']]), metricPanel('Wiki', [['Pages checked', fmt(w.checked)], ['Errors', fmt(w.bySeverity?.error)], ['Warnings', fmt(w.bySeverity?.warning)], ['Pending proposals', fmt(status.proposals?.pending)]])); const action = node('div', 'action-row'); action.append(runAction('test-model', 'Test model connection', 'secondary')); area.append(schedule, grid, action, node('p', 'muted', 'Testing sends a synthetic connectivity prompt to the configured provider. No vault content is sent.')); return area; }

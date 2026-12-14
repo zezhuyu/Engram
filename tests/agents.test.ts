@@ -153,7 +153,7 @@ test('codex CLI adapter: read-only sandbox, ephemeral, last-message file, prompt
 test('agent CLI failures are sanitized, bounded and cancellable', async t => {
   const agents = await fakeAgents(t);
   const make = (mode: string, extra: Partial<ModelConfig> = {}) => createProviderFromConfig(base({ provider: 'claude-cli', maxRetries: 0, ...extra }), agents.env({ XDG_ENGRAM_FAKE_MODE: mode }));
-  await assert.rejects(make('fail').generate(request), (e: Error & { retryable?: boolean }) => { assert.match(e.message, /claude-cli command failed/); const text = `${e.message}${e.stack}${JSON.stringify(e)}`; assert.ok(!text.includes('SECRET-STDERR') && !text.includes('SECRET-PROMPT-BODY')); return true; });
+  await assert.rejects(make('fail').generate(request), (e: Error & { retryable?: boolean }) => { assert.match(e.message, /claude-cli command failed.*\(exit code \d+\)/); const text = `${e.message}${e.stack}${JSON.stringify(e)}`; assert.ok(!text.includes('SECRET-STDERR') && !text.includes('SECRET-PROMPT-BODY')); return true; });
   await assert.rejects(make('garbage').generate(request), { code: 'INVALID_MODEL_OUTPUT' });
   await assert.rejects(make('empty').generate(request), { code: 'INVALID_MODEL_OUTPUT' });
   await assert.rejects(make('huge').generate(request), /size limit/);
@@ -171,7 +171,9 @@ test('agent CLI failures are sanitized, bounded and cancellable', async t => {
   assert.equal(await agents.launchCount(), before + 1);
   await assert.rejects(make('ok').generate(request, { signal: AbortSignal.abort() }), { code: 'CANCELLED' });
   const retrying = createProviderFromConfig(base({ provider: 'claude-cli', maxRetries: 1, timeoutMs: 1200 }), agents.env({ XDG_ENGRAM_FAKE_MODE: 'hang' }));
-  const count = await agents.launchCount(); await assert.rejects(retrying.generate(request), /retries exhausted/); assert.equal((await agents.launchCount()) - count, 2, 'one retry after a timeout');
+  let retries = -1;
+  await assert.rejects(retrying.generate(request, { onUsage: usage => { retries = usage.retries ?? 0; } }), /retries exhausted/);
+  assert.equal(retries, 1, 'one retry after a timeout');
   const tiny = createProviderFromConfig(base({ provider: 'claude-cli', maxInputTokens: 500 }), agents.env());
   const calls = await agents.launchCount(); await assert.rejects(tiny.generate({ ...request, documents: [{ ...doc, body: 'x'.repeat(5000) }] }), { code: 'CAPABILITY_UNAVAILABLE' }); assert.equal(await agents.launchCount(), calls, 'over-budget input never reaches the CLI');
 });

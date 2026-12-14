@@ -68,6 +68,8 @@ function finished(c: Cycle): string | null { return c.completedAt ?? (!inProgres
 function statusOf(c: Cycle): string {
   if (c.state === 'COMPLETED') return c.dream.skipped ? 'skipped' : 'completed';
   if (c.state === 'FAILED' || c.dream.status === 'FAILED') return 'failed';
+  if (c.state === 'BLOCKED') return 'blocked';
+  if (c.state === 'PAUSED') return 'paused';
   if (c.state === 'INVALIDATED') return 'interrupted';
   if (terminal.has(c.state)) return 'failed';
   return 'interrupted';

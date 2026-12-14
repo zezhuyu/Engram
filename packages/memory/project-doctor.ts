@@ -19,7 +19,7 @@ export interface ProjectDoctorReport {
   summary: Record<FeatureStatus, number>;
 }
 
-async function hostReport(dir: string, host: BindingHost, binding: ProjectBinding, settingsPath?: string): Promise<HostReport> {
+async function hostReport(dir: string, vaultRoot: string, host: BindingHost, binding: ProjectBinding, settingsPath?: string): Promise<HostReport> {
   const file = path.join(dir, INSTRUCTION_FILE[host]);
   let instructions: Capability;
   try {
@@ -65,7 +65,7 @@ async function hostReport(dir: string, host: BindingHost, binding: ProjectBindin
   let capture: Capability;
   if (!binding.captureConsent) capture = cap('DISABLED', 'no capture consent recorded');
   else try {
-    const status = await createAdapter(host, { root: dir, ...(settingsPath ? { settingsPath } : {}) }).status();
+    const status = await createAdapter(host, { root: vaultRoot, ...(settingsPath ? { settingsPath } : {}) }).status();
     // A remote registration lives on the server, so the local registration list says nothing about it: judge by which lifecycle hooks are actually installed.
     const missing = (['session.start', 'user.message', 'tool.result'] as const).filter(event => !status.capture.includes(event));
     capture = !status.installed ? cap('FAIL', 'consent recorded but no hooks are installed')
@@ -75,13 +75,13 @@ async function hostReport(dir: string, host: BindingHost, binding: ProjectBindin
   // Installed is not working: the hook records each attempt, and only a recorded fresh result counts as PASS.
   let sessionContext: Capability;
   try {
-    const status = await createAdapter(host, { root: dir, ...(settingsPath ? { settingsPath } : {}) }).status();
+    const status = await createAdapter(host, { root: vaultRoot, ...(settingsPath ? { settingsPath } : {}) }).status();
     if (!status.sessionContext) sessionContext = cap('DISABLED', 'no SessionStart context hook is installed for this project');
     else {
       let states: Record<string, ContextState> = {}; try { states = JSON.parse(await fs.readFile(contextStateFile(), 'utf8')); } catch { /* never ran */ }
       const last = states[`${host}:${binding.workspaceId}`]; const ageDays = last ? (Date.now() - Date.parse(last.at)) / 86_400_000 : Infinity;
       let blocked: Capability | undefined;
-      if (host === 'codex' && process.env.ENGRAM_CODEX_PROBE !== '0') try { const state = await codexHookState(dir); const untrustedCapture = state.untrusted.filter(h => / memory capture /.test(h.command)); const untrustedOther = state.untrusted.filter(h => !untrustedCapture.includes(h)); if (untrustedCapture.length && (capture.status === 'PASS' || capture.status === 'INCOMPLETE')) capture = cap('FAIL', `Codex has not trusted ${untrustedCapture.length} Engram capture hook(s) for this project, so it never runs them and nothing is recorded. Review them in Codex (/hooks) or run \`mdb project trust-codex-hooks --yes\`.`); if (untrustedOther.length) blocked = cap('FAIL', `Codex has not trusted ${untrustedOther.length} Engram hook(s) for this project, so it never runs them. Review them in Codex (/hooks) or run \`mdb project trust-codex-hooks --yes\`.`); else if (!state.engram.length) blocked = cap('FAIL', 'Codex does not list the Engram hooks for this project (is the project trusted in Codex, and hooks enabled?)'); } catch (error) { blocked = cap('INCOMPLETE', `Codex trust could not be checked: ${error instanceof Error ? error.message : String(error)}`); }
+      if (host === 'codex' && process.env.ENGRAM_CODEX_PROBE !== '0') try { const state = await codexHookState(dir, undefined, vaultRoot); const untrustedCapture = state.untrusted.filter(h => / memory capture /.test(h.command)); const untrustedOther = state.untrusted.filter(h => !untrustedCapture.includes(h)); if (untrustedCapture.length && (capture.status === 'PASS' || capture.status === 'INCOMPLETE')) capture = cap('FAIL', `Codex has not trusted ${untrustedCapture.length} Engram capture hook(s) for this project, so it never runs them and nothing is recorded. Review them in Codex (/hooks) or run \`mdb project trust-codex-hooks --yes\`.`); if (untrustedOther.length) blocked = cap('FAIL', `Codex has not trusted ${untrustedOther.length} Engram hook(s) for this project, so it never runs them. Review them in Codex (/hooks) or run \`mdb project trust-codex-hooks --yes\`.`); else if (!state.engram.length) blocked = cap('FAIL', 'Codex does not list the Engram hooks for this project (is the project trusted in Codex, and hooks enabled?)'); } catch (error) { blocked = cap('INCOMPLETE', `Codex trust could not be checked: ${error instanceof Error ? error.message : String(error)}`); }
       if (blocked) sessionContext = blocked;
       else if (!last) sessionContext = cap('INCOMPLETE', 'hook installed but it has not run yet (start a session in this project)');
       else if (last.outcome === 'fresh' && ageDays <= 7) sessionContext = cap('PASS', `last session start produced fresh context at ${last.at}${host === 'codex' ? ' and Codex trusts the hook' : ''} (model-side use is not observable from here)`);
@@ -113,12 +113,12 @@ async function fileSyncFeature(dir: string, binding: ProjectBinding, settingsPat
   } catch (error) { return cap('FAIL', error instanceof Error ? error.message : String(error)); }
 }
 const include = (binding: ProjectBinding): string => binding.notesInclude.join(', ');
-export async function projectDoctor(projectDir: string, options: { settingsPaths?: Partial<Record<BindingHost, string>>; probeRemote?: boolean } = {}): Promise<ProjectDoctorReport> {
+export async function projectDoctor(projectDir: string, options: { vaultRoot?: string; settingsPaths?: Partial<Record<BindingHost, string>>; probeRemote?: boolean } = {}): Promise<ProjectDoctorReport> {
   const dir = path.resolve(projectDir); let binding: ProjectBinding;
   const none = (error: string): ProjectDoctorReport => { const features = { capture: cap('NOT_RUN', error), context: cap('NOT_RUN', error), notes: cap('NOT_RUN', error), remote: cap('NOT_RUN', error), offline: cap('NOT_RUN', error), sessionContext: cap('NOT_RUN', error), fileSync: cap('NOT_RUN', error), replica:cap('NOT_RUN',error) }; return { projectDir: dir, binding: { present: false, error }, hosts: {}, features, summary: summarize(features) }; };
   try { binding = await readBinding(dir); } catch (error) { return none((error as NodeJS.ErrnoException).code === 'ENOENT' ? `no ${BINDING_FILE}: this project is not initialized` : error instanceof Error ? error.message : String(error)); }
   const trusted = await isTrusted(dir, binding);
-  const hosts: Record<string, HostReport> = {}; for (const host of binding.hosts) hosts[host] = await hostReport(dir, host, binding, options.settingsPaths?.[host] ?? projectSettingsPath(dir, host));
+  const hosts: Record<string, HostReport> = {}; for (const host of binding.hosts) hosts[host] = await hostReport(dir, options.vaultRoot ?? dir, host, binding, options.settingsPaths?.[host] ?? projectSettingsPath(dir, host));
   const token = binding.credentialRef ? process.env[binding.credentialRef] : undefined;
   let remote: Capability, notes: Capability;
   if (!trusted) { remote = cap('FAIL', 'this binding is not trusted on this machine (it was not created by `mdb init` here, or it changed): hooks ignore it and no server is contacted. Run `mdb init --project` here.'); notes = cap('INCOMPLETE', 'not verified: untrusted binding'); }

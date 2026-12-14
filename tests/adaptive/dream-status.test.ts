@@ -39,6 +39,23 @@ test('Dream status distinguishes absent and disabled schedules and a stopped wor
   assert.equal(stopped.nextRun.time, null); assert.match(stopped.nextRun.whyLater, /Worker not running/);
 });
 
+test('Dream history distinguishes provider blocks, resource pauses, and interruptions', async t => {
+  const w = await world(t, { config: { enabled: false } });
+  const worker = { loaded: true, running: true, pid: 4 };
+  const start = '2027-01-15T03:00:00.000Z';
+  const end = '2027-01-15T05:11:00.000Z';
+  await w.ai.store.saveCycle(cycle('BLOCKED', '2027-01-15', start, {
+    stateHistory: [{ state: 'DREAM_RUNNING', at: start }, { state: 'BLOCKED', at: end }],
+    error: { category: 'MODEL_UNAVAILABLE', message: 'codex-cli exited with code 1', at: end },
+  }));
+  await w.ai.store.saveCycle(cycle('PAUSED', '2027-01-14', '2027-01-14T03:00:00.000Z'));
+  await w.ai.store.saveCycle(cycle('INVALIDATED', '2027-01-13', '2027-01-13T03:00:00.000Z'));
+  const result = await readDreamRunStatus({ vault: w.vault, store: w.ai.store, worker });
+  assert.deepEqual(result.runs.map(run => run.status), ['blocked', 'paused', 'interrupted']);
+  assert.equal(result.lastRun?.durationMs, 131 * 60_000);
+  assert.match(result.lastRun?.failureReason ?? '', /codex-cli exited with code 1/);
+});
+
 test('next schedule respects quiet-window gates, completed-today guard, interrupted-cycle resume, and DST gap', async t => {
   const w = await world(t, { config: { enabled: true, timezone: 'UTC', mode: 'fixed', targetLocalTime: '02:00', quietStart: '23:00', quietEnd: '06:00' } });
   const worker = { loaded: true, running: true, pid: 1 };

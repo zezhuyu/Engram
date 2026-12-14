@@ -563,7 +563,7 @@ export async function execute(argv: string[]): Promise<unknown> {
       const overrides = instructionOverrides(flags);
       return manageInstructions(action as 'install' | 'refresh' | 'status' | 'remove', host, { dryRun: !!flags['dry-run'], paths: { ...(overrides.claudeInstructionsPath ? { 'claude-code': overrides.claudeInstructionsPath } : {}), ...(overrides.codexInstructionsPath ? { codex: overrides.codexInstructionsPath } : {}) } });
     }
-    case 'doctor': if (flags.project) return projectDoctor(resolve(text(flags, 'project-dir', process.cwd())!), { ...(flags['no-probe'] ? { probeRemote: false } : {}) }); return v.doctor();
+    case 'doctor': if (flags.project) return projectDoctor(resolve(text(flags, 'project-dir', process.cwd())!), { vaultRoot: root, ...(flags['no-probe'] ? { probeRemote: false } : {}) }); return v.doctor();
     case 'project': {
       if (sub === 'unbind') {
         const dir = resolve(text(flags, 'root') ?? text(flags, 'project-dir', process.cwd())!);
@@ -571,7 +571,7 @@ export async function execute(argv: string[]): Promise<unknown> {
         if (result.conflicts.length) throw new MDBError('CONFLICT', `Project unbind refused because these init-managed files changed: ${result.conflicts.join(', ')}`);
         return result;
       }
-      if (sub === 'trust-codex-hooks') { const dir = resolve(text(flags, 'project-dir', process.cwd())!); const result = await trustEngramCodexHooks(dir, { confirm: !!flags.yes }); return flags.yes ? result : { ...result, note: 'Nothing was changed. These are the exact hook commands Codex would then run in this project; rerun with --yes to record trust for them (only these) in your Codex config.' }; }
+      if (sub === 'trust-codex-hooks') { const dir = resolve(text(flags, 'project-dir', process.cwd())!); const result = await trustEngramCodexHooks(dir, { confirm: !!flags.yes, vaultRoot: root }); return flags.yes ? result : { ...result, note: 'Nothing was changed. These are the exact hook commands Codex would then run in this project; rerun with --yes to record trust for them (only these) in your Codex config.' }; }
       if (sub === 'domains' && third === 'set') { const dir = resolve(text(flags, 'project-dir', process.cwd())!); const binding = await readBinding(dir); const allowed = activeDomains((await readDomainRegistry(v)).registry).map(d => d.slug); const domains = parseDomains(required(text(flags, 'domains'), '--domains'), allowed); const updated = { ...binding, domains }; const { writeBinding } = await import('../core/project-binding.js'); const { isTrusted, trustProject } = await import('../core/project-trust.js'); const wasTrusted = await isTrusted(dir, binding); await writeBinding(dir, updated); /* an owner edit of a binding this machine already trusts keeps it trusted; an untrusted binding is never trusted by editing it */ if (wasTrusted) await trustProject(dir, updated); const refreshed = await refreshContext(dir, flags.remote ? {} : { client }); return { projectDir: dir, domains, refreshed }; }
       if (sub === 'relevance') {
         const workspaceId = required(text(flags, 'workspace'), '--workspace');

@@ -314,6 +314,11 @@ test('release authorization signature binds the exact source, tag, commit, profi
   const expected = { sourceFingerprint: 'a'.repeat(64), ref: 'refs/tags/v1.2.3-beta.1', commit: 'b'.repeat(40), profile: 'full-intelligence-beta' as const, releaseLevel: 'BETA' as const };
   const attestation = sign({ schemaVersion: 1, purpose: 'engram-release', ...expected, approvedBy: 'owner@example.test', approvedAt: new Date(now).toISOString() }, 'signature');
   assert.equal(verifyReleaseAuthorization(attestation, expected, ownerPublicKey, now), true);
+  const previewTarget = { ...expected, profile: 'installer-preview' as const };
+  const preview = sign({ schemaVersion: 1, purpose: 'engram-release', ...previewTarget, approvedBy: 'owner@example.test', approvedAt: new Date(now).toISOString() }, 'signature');
+  assert.equal(verifyReleaseAuthorization(preview, previewTarget, ownerPublicKey, now), true);
+  assert.equal(verifyReleaseAuthorization(preview, expected, ownerPublicKey, now), false);
+  assert.equal(verifyReleaseAuthorization(attestation, previewTarget, ownerPublicKey, now), false);
   assert.equal(verifyReleaseAuthorization(attestation, { ...expected, sourceFingerprint: 'c'.repeat(64) }, ownerPublicKey, now), false);
   assert.equal(verifyReleaseAuthorization(attestation, { ...expected, ref: 'refs/tags/v1.2.4' }, ownerPublicKey, now), false);
   assert.equal(verifyReleaseAuthorization(attestation, { ...expected, commit: 'd'.repeat(40) }, ownerPublicKey, now), false);

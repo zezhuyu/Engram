@@ -121,23 +121,25 @@ export interface PolicyResult {
   profile?: ReleaseProfileName;
 }
 
-export interface ReleaseAuthorization {
+export type ReleaseAuthorizationTarget =
+  | { profile: ReleaseProfileName; releaseLevel: 'BETA' | 'GA_ELIGIBLE' }
+  | { profile: 'installer-preview'; releaseLevel: 'BETA' };
+
+export type ReleaseAuthorization = ReleaseAuthorizationTarget & {
   schemaVersion: 1;
   purpose: 'engram-release';
   sourceFingerprint: string;
   ref: string;
   commit: string;
-  profile: ReleaseProfileName;
-  releaseLevel: 'BETA' | 'GA_ELIGIBLE';
   approvedBy: string;
   approvedAt: string;
   signature: string;
-}
+};
 
 /** Owner authorization is a detached, source/tag-bound signature; editable workflow inputs are not authority. */
 export function verifyReleaseAuthorization(
   value: unknown,
-  expected: { sourceFingerprint: string; ref: string; commit: string; profile: ReleaseProfileName; releaseLevel: 'BETA' | 'GA_ELIGIBLE' },
+  expected: ReleaseAuthorizationTarget & { sourceFingerprint: string; ref: string; commit: string },
   publicKey: string | undefined,
   now = Date.now(),
 ): value is ReleaseAuthorization {

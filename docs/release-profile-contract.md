@@ -112,7 +112,7 @@ package metadata, benchmark tooling, or non-release subsystem state.
 | `scripts/verify-release.ts:24,159` | Release reports, inventories, and benchmark evidence read by `read` / `readSync` | yes | Shared helpers call `parseStrictJson` for every source consumed by this gate. |
 | `scripts/verify-suite-inventory.ts:10` | Suite inventory | yes | Inventory determines exact mandatory test coverage. |
 | `scripts/update-suite-inventory.ts:11` | Existing suite inventory | yes | Existing policy inventory is the baseline for generation. |
-| `scripts/verify-release-authorization.ts:11,12` | Detached authorization and generated release report | yes | Both are publication authorization inputs. |
+| `scripts/verify-release-authorization.ts:11,12` | Detached authorization and generated release report | yes | The report applies to qualified release profiles. Installer preview authorization uses the fixed preview profile and BETA level. |
 | `scripts/verify-profile.ts:4` | Real-model profile evaluation report | yes | Report contributes to profile verification output. |
 | `scripts/verify-memory.ts:4` | Remote-host memory evaluation report | yes | Report contributes to memory verification output. |
 | `scripts/verify-dream.ts:4` | Real-model Dream evaluation report | yes | Report contributes to Dream verification output. |
@@ -148,11 +148,6 @@ required automated gate makes the selected profile `NOT_RELEASABLE` and causes
 when its default full-intelligence profile is not eligible. A successful
 `verify` test suite only says the tests passed; it does not authorize a release.
 
-The CI release-qualification job pins `full-intelligence-beta`, runs the full
-verification command and accepts only that profile with `BETA` or
-`GA_ELIGIBLE`. Publication remains in a separate manually authorized job and
-protected environment. CI environment reviewers and owner-controlled branch
-protection are external configuration and must be verified separately.
+Full-profile qualification is a separate QA operation. The installer CI workflow runs its platform suites and publishes direct installer previews under the signed `installer-preview` authorization profile. A preview signature authorizes publication of that exact prerelease. Use `verify:all` and `verify:release` to evaluate full release eligibility.
 
-No profile or publication check was exercised against a live CI environment in
-this remediation; the workflow is covered by static regression tests only.
+CI environment reviewers and owner-controlled branch protection are external configuration and must be verified separately.

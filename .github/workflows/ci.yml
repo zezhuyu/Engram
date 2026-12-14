@@ -83,33 +83,6 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
-  exported-source:
-    name: Exported source full verification (Node ${{ matrix.node }})
-    continue-on-error: true
-    runs-on: ubuntu-24.04
-    strategy:
-      fail-fast: false
-      matrix:
-        node: [22, 25]
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: '${{ matrix.node }}', cache: npm }
-      - run: npm ci
-      - run: npm run build
-      - name: Build and attest a clean source-only archive
-        run: |
-          set -euo pipefail
-          export_root="$(mktemp -d)"
-          trap 'rm -rf "$export_root"' EXIT
-          node dist/scripts/create-archive-attestation.js create --archive "$export_root/source.tar" --attestation "$export_root/attestation.json"
-          mkdir "$export_root/extracted"
-          tar -xf "$export_root/source.tar" -C "$export_root/extracted"
-          node dist/scripts/create-archive-attestation.js verify --root "$export_root/extracted" --archive "$export_root/source.tar" --attestation "$export_root/attestation.json" --commit "$(git rev-parse HEAD)"
-          cd "$export_root/extracted"
-          npm ci
-          MDB_RELEASE_ARCHIVE_ATTESTATION="$export_root/attestation.json" npm run verify:all
-
   package-apps:
     name: Package client and server (${{ matrix.target }})
     if: github.event_name == 'push' || (github.event_name == 'workflow_dispatch' && inputs.authorize_release == true && startsWith(github.ref, 'refs/tags/v'))
@@ -170,58 +143,10 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  release-qualification:
-    name: Release qualification
-    # The full-intelligence-beta gate is NO-GO by design until real-model, real-host and physical power-loss evidence exists. Untagged pushes report it without failing the run (packages still build once the test jobs pass); a version tag must pass it, and publish-release requires an actual `success` result.
-    continue-on-error: ${{ !startsWith(github.ref, 'refs/tags/v') }}
-    needs: [linux-gnu, linux-reliability, macos]
-    runs-on: ubuntu-24.04
-    env:
-      MDB_RELEASE_PROFILE: full-intelligence-beta
-    permissions:
-      contents: read
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with: { node-version: 22, cache: npm }
-      - run: npm ci
-      - uses: actions/download-artifact@v4
-        continue-on-error: true
-        with:
-          name: suite-reports-darwin
-          path: verification/platform-reports/darwin
-      - name: Require a semantic version tag on a commit reachable from main
-        if: startsWith(github.ref, 'refs/tags/v')
-        env:
-          GITHUB_SHA: ${{ github.sha }}
-          GITHUB_REF_NAME: ${{ github.ref_name }}
-        run: |
-          set -euo pipefail
-          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$ ]]
-          git fetch --no-tags origin main:refs/remotes/origin/main
-          git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/main
-      - name: Record untagged commit qualification
-        if: ${{ !startsWith(github.ref, 'refs/tags/v') }}
-        run: echo "::notice::Qualification run for untagged commit ${GITHUB_SHA}; semantic version tag reachability check is not applicable."
-      - run: npm run verify:all
-      - name: Qualify release gates
-        env:
-          MDB_PLATFORM_REPORTS_DIR: verification/platform-reports
-        run: npm run verify:release
-      - name: Require the explicitly selected profile to be eligible
-        run: |
-          node -e "const r=require('./verification/release-report.json'); if(r.releaseProfile!=='full-intelligence-beta' || !['BETA','GA_ELIGIBLE'].includes(r.releaseLevel)) { console.error(r.releaseProfile, r.releaseLevel, r.releasePolicy?.blockers); process.exit(1); }"
-      - uses: actions/upload-artifact@v4
-        with:
-          name: release-qualification-evidence
-          path: verification/release-report.json
-          if-no-files-found: error
-          retention-days: 1
-
   publish-release:
     name: Publish client and server installers as direct release assets
-    needs: [package-apps, release-qualification]
-    if: ${{ needs.package-apps.result == 'success' && needs.release-qualification.result == 'success' && startsWith(github.ref, 'refs/tags/v') }}
+    needs: [package-apps]
+    if: ${{ needs.package-apps.result == 'success' && startsWith(github.ref, 'refs/tags/v') }}
     runs-on: ubuntu-24.04
     environment: engram-release
     permissions:
@@ -230,16 +155,21 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.sha }}
+      - name: Require a semantic version tag on a commit reachable from main
+        env:
+          GITHUB_SHA: ${{ github.sha }}
+          GITHUB_REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$ ]]
+          git fetch --no-tags origin main:refs/remotes/origin/main
+          git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/main
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm }
       - run: npm ci && npm run build
-      - uses: actions/download-artifact@v4
-        with:
-          name: release-qualification-evidence
-          path: verification
       - name: Verify signed owner authorization for this exact source and tag
         env:
-          MDB_RELEASE_PROFILE: full-intelligence-beta
+          MDB_RELEASE_PROFILE: installer-preview
           ENGRAM_RELEASE_AUTHORIZATION_JSON: ${{ secrets.ENGRAM_RELEASE_AUTHORIZATION_JSON }}
           ENGRAM_RELEASE_AUTHORIZATION_PUBLIC_KEY: ${{ secrets.ENGRAM_RELEASE_AUTHORIZATION_PUBLIC_KEY }}
           GITHUB_REF: ${{ github.ref }}

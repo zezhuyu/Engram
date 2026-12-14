@@ -12,6 +12,7 @@ import { createHttpCredential } from '../../packages/mcp/credentials.js';
 import { detectProjectDomains, initializeProject, neutralize, previewProjectInit, refreshContext, remoteWorkspaceIdFor, renderBlock } from '../../packages/project-init.js';
 import { unbindProject } from '../../packages/project-unbind.js';
 import { projectDoctor } from '../../packages/memory/project-doctor.js';
+import { captureCommandsFor } from '../../packages/memory/codex-trust.js';
 import { readBinding } from '../../packages/core/project-binding.js';
 import { disposableVault } from '../helpers/disposable-vault.js';
 import { recordCase } from '../helpers/report.js';
@@ -249,6 +250,18 @@ test('doctor --project reports per-feature truth: no all-green from file existen
   delete process.env.ENGRAM_TEST_TOKEN_C; assert.equal((await projectDoctor(projectDir)).features.remote.status, 'INCOMPLETE');
   await writeFile(path.join(projectDir, 'CLAUDE.md'), '# user wiped the block\n'); assert.equal((await projectDoctor(projectDir, { probeRemote: false })).hosts['claude-code']!.instructions.status, 'FAIL');
   await writeFile(path.join(projectDir, 'AGENTS.md'), '<!-- engram:managed:start -->\nbroken\n'); assert.equal((await projectDoctor(projectDir, { probeRemote: false })).hosts['codex']!.instructions.status, 'FAIL');
+});
+
+test('project doctor finds local capture registrations in a separate vault', async t => {
+  const { projectDir, client, settings } = await localProject(t);
+  await initializeProject(client, { projectDir, hosts: ['claude-code', 'codex'], settingsPaths: { 'claude-code': settings['claude-code'] }, consent: true });
+  const report = await projectDoctor(projectDir, { settingsPaths: settings, vaultRoot: client.vault.root });
+  assert.equal(report.hosts['claude-code']!.capture.status, 'PASS');
+  const commands = await captureCommandsFor(projectDir, process.env, client.vault.root);
+  assert.equal(commands.length, 1);
+  const hooks = JSON.parse(await readFile(path.join(projectDir, '.codex/hooks.json'), 'utf8'));
+  assert.ok(hooks.hooks.SessionStart.some((entry: { hooks: Array<{ command: string }> }) => entry.hooks.some(hook => hook.command === commands[0])));
+  assert.deepEqual(await captureCommandsFor(projectDir, process.env, projectDir), []);
 });
 
 test('rerunning a remote init with a registration does not duplicate hooks, and each hook is limited to its own project', async t => {

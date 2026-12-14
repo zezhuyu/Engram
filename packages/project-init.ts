@@ -491,17 +491,6 @@ export async function initializeProject(client: Engram | undefined, options: Ini
         capturePass = true; captureNote = 'local capture hooks installed';
       }
     }
-    // Codex runs a project hook only after it is trusted. Ask Codex what it thinks; trust only on explicit request.
-    let codexTrust: { state: 'trusted' | 'untrusted' | 'none' | 'unchecked'; detail: string } | undefined;
-    if (hosts.includes('codex')) {
-      if (process.env.ENGRAM_CODEX_PROBE === '0') codexTrust = { state: 'unchecked', detail: 'Codex trust was not checked (probe disabled)' };
-      else try {
-        if (options.trustCodexHooks) await trustEngramCodexHooks(projectDir, { confirm: true });
-        const state = await codexHookState(projectDir);
-        codexTrust = state.untrusted.length ? { state: 'untrusted', detail: `Codex has not trusted ${state.untrusted.length} Engram hook(s) for this project and will not run them. Review and trust them in Codex (/hooks), or run \`mdb project trust-codex-hooks --yes --project-dir ${projectDir}\`.` } : state.engram.length ? { state: 'trusted', detail: 'Codex trusts this project\'s Engram hooks' } : { state: 'none', detail: 'Codex lists no Engram hooks for this project: Codex ignores a project\'s config and hooks until the project is trusted in Codex (and hooks are enabled). Trust the project in Codex, then rerun init.' };
-      } catch (error) { codexTrust = { state: 'unchecked', detail: `Codex trust could not be checked: ${error instanceof Error ? error.message : String(error)}` }; }
-      if (codexTrust.state === 'untrusted' || codexTrust.state === 'none') warnings.push(codexTrust.detail);
-    }
     const fileSync = !!options.fileSyncConsent || base.fileSyncConsent;
     const fileRevision = profileInFiles ? projection.revision : 'none';
     const binding: ProjectBinding = { ...base, domains, profileInFiles, ...(options.notesInclude ? { notesInclude: options.notesInclude } : {}), fileSyncConsent: fileSync, workspaceId: workspace, hosts: [...new Set([...(existing?.hosts ?? []), ...hosts])].sort() as Host[],
@@ -509,6 +498,18 @@ export async function initializeProject(client: Engram | undefined, options: Ini
       managed: { version: 2, projectionRevision: fileRevision, generatedAt: new Date().toISOString() } };
     await writeBinding(projectDir, binding); await trustProject(projectDir, binding); await ensureGitignore(projectDir); // init is the owner's own act: this machine now honors this binding
     if (fileSync) for (const host of hosts) { const settings = options.settingsPaths?.[host] ?? (hosts.length === 1 ? options.settingsPath : undefined) ?? projectSettingsPath(projectDir, host); await createAdapter(host, { root: options.mcpUrl ? projectDir : client!.vault.root, settingsPath: settings }).installFileSync({ projectRoot: projectDir, ...(options.mcpUrl ? {} : { localRoot: client!.vault.root }) }); }
+    // Codex runs a project hook only after it is trusted. Ask Codex what it thinks; trust only on explicit request.
+    let codexTrust: { state: 'trusted' | 'untrusted' | 'none' | 'unchecked'; detail: string } | undefined;
+    if (hosts.includes('codex')) {
+      if (process.env.ENGRAM_CODEX_PROBE === '0') codexTrust = { state: 'unchecked', detail: 'Codex trust was not checked (probe disabled)' };
+      else try {
+        const localRoot = binding.mode === 'local' ? client?.vault.root : undefined;
+        if (options.trustCodexHooks) await trustEngramCodexHooks(projectDir, { confirm: true, ...(localRoot ? { vaultRoot: localRoot } : {}) });
+        const state = await codexHookState(projectDir, undefined, localRoot);
+        codexTrust = state.untrusted.length ? { state: 'untrusted', detail: `Codex has not trusted ${state.untrusted.length} Engram hook(s) for this project and will not run them. Review and trust them in Codex (/hooks), or run \`mdb project trust-codex-hooks --yes --project-dir ${projectDir}\`.` } : state.engram.length ? { state: 'trusted', detail: 'Codex trusts this project\'s Engram hooks' } : { state: 'none', detail: 'Codex lists no Engram hooks for this project: Codex ignores a project\'s config and hooks until the project is trusted in Codex (and hooks are enabled). Trust the project in Codex, then rerun init.' };
+      } catch (error) { codexTrust = { state: 'unchecked', detail: `Codex trust could not be checked: ${error instanceof Error ? error.message : String(error)}` }; }
+      if (codexTrust.state === 'untrusted' || codexTrust.state === 'none') warnings.push(codexTrust.detail);
+    }
     await atomicWriteText(path.join(projectDir, PROJECTION_FILE), `${JSON.stringify({ workspaceId: workspace, revision: projection.revision, source: projection.source, generatedAt: binding.managed.generatedAt, items: [...projection.preferences, ...projection.insights].map(i => ({ id: i.id, scope: i.scope, category: i.category })) }, null, 2)}\n`, 0o600);
     await addNewInitFiles(projectDir, initSnapshots);
     await writeInitManifest(projectDir, initSnapshots, hosts, options);

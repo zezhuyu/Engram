@@ -34,7 +34,7 @@ export function classifyCliFailure(stderr: string, kind: CliKind, model?: string
   if (/timed out|timeout/i.test(text)) return `The ${provider} timed out. Try again or increase the provider timeout.`;
   if (/not found|enoent/i.test(text)) return `The ${provider} binary was not found. Install it or add it to PATH.`;
   // Safe generic summary; unrecognized stderr can contain prompts, URLs, or credentials.
-  return `The ${provider} command failed. Check its login, model selection, and usage limits.`;
+  return `The ${provider} command failed without a recognized diagnostic.`;
 }
 
 function waitForRetry(delayMs: number, signal?: AbortSignal): Promise<void> {
@@ -141,13 +141,17 @@ export class CliAgentProvider implements ModelProvider {
         child.stderr.on('data', (chunk: Buffer) => { if (stderr.length < MAX_STDERR) stderr += chunk.toString('utf8').slice(0, MAX_STDERR - stderr.length); });
         child.stdin.on('error', () => { /* child exited before reading */ });
         child.on('error', (error: NodeJS.ErrnoException) => finish(() => reject(error.code === 'ENOENT' ? new ProviderError('Agent CLI not found on PATH', false) : new ProviderError('Agent CLI could not be started', false))));
-        child.on('close', async (code) => {
+        child.on('close', async (code, exitSignal) => {
           if (settled) return;
           if (aborted) return finish(() => reject(new CancelledError()));
           if (quotaExceeded) return finish(() => reject(new ProviderError('Engram temporary storage quota reached; the model job was deferred', true)));
           if (tooLarge) return finish(() => reject(new ProviderError('Agent CLI output exceeded the size limit', false)));
           if (timedOut) return finish(() => reject(new ProviderError(`Agent CLI timed out. ${classifyCliFailure('timeout', this.options.kind, this.options.model)}`, true)));
-          if (code !== 0) return finish(() => reject(new ProviderError(classifyCliFailure(stderr, this.options.kind, this.options.model), true)));
+          if (code !== 0) {
+            const diagnostic = classifyCliFailure(stderr, this.options.kind, this.options.model);
+            const exit = exitSignal ? `signal ${exitSignal}` : code === null ? 'unknown exit status' : `exit code ${code}`;
+            return finish(() => reject(new ProviderError(`${diagnostic} (${exit})`, true)));
+          }
           let text = stdout;
           if (this.options.kind === 'codex') { try { text = await fs.readFile(outputFile, 'utf8'); } catch { /* fall back to stdout */ } }
           // The codex output-file read yields after `close`; cancellation or a

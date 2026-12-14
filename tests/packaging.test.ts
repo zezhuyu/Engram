@@ -22,36 +22,33 @@ test('the package is private, has no publish configuration and no workflow publi
   const workflows = path.join(root, '.github/workflows'); for (const file of readdirSync(workflows)) { const text = readFileSync(path.join(workflows, file), 'utf8'); assert.doesNotMatch(text, /npm\s+publish|NPM_TOKEN|NODE_AUTH_TOKEN|registry-url/, `${file} must not publish to a registry`); }
 });
 
-test('release qualification always follows platform verification, while publication is internally tag-authorized', () => {
+test('installer publication follows platform verification and requires a signed version-tag authorization', () => {
   const workflow = readFileSync(path.join(root, '.github/workflows/ci.yml'), 'utf8');
-  const qualification = /  release-qualification:\n([\s\S]*?)(?=\n  [a-zA-Z0-9_-]+:|$)/.exec(workflow)?.[1];
   const publish = /  publish-release:\n([\s\S]*?)(?=\n  [a-zA-Z0-9_-]+:|$)/.exec(workflow)?.[1];
-  assert.ok(qualification, 'release-qualification job exists');
   assert.ok(publish, 'publish-release job exists');
-  assert.match(workflow, /tags:\s*\['v\*'\]/, 'only explicit version tags trigger release qualification');
+  assert.match(workflow, /tags:\s*\['v\*'\]/, 'version tags trigger the publication workflow');
   assert.match(workflow, /workflow_dispatch:[\s\S]*?authorize_release:[\s\S]*?type:\s*boolean[\s\S]*?required:\s*true[\s\S]*?default:\s*false/, 'manual publication requires a reviewable affirmative input');
-  assert.doesNotMatch(qualification!.split('    steps:')[0]!, /^\s+if:/m, 'qualification is not gated by event or ref');
   // The publish job may only be skipped by a condition that is stricter than needs: success, never a looser one.
   const publishHeader = publish!.split('    steps:')[0]!;
-  assert.match(publishHeader, /^\s+if:.*needs\.package-apps\.result == 'success'.*needs\.release-qualification\.result == 'success'.*startsWith\(github\.ref, 'refs\/tags\/v'\)/m, 'publication job runs only for version tags after packaging and qualification actually succeeded');
+  assert.match(publishHeader, /^\s+if:.*needs\.package-apps\.result == 'success'.*startsWith\(github\.ref, 'refs\/tags\/v'\)/m, 'publication job runs only for version tags after packaging succeeds');
   assert.doesNotMatch(publishHeader, /always\(\)|failure\(\)|cancelled\(\)/, 'publication condition never overrides a failed dependency');
-  assert.match(qualification!, /needs:\s*\[linux-gnu,\s*linux-reliability,\s*macos\]/, 'qualification follows the required platform checks');
-  assert.match(qualification!, /name: Require a semantic version tag[\s\S]*?if:\s*startsWith\(github\.ref,\s*'refs\/tags\/v'\)/, 'semantic-version reachability check applies only to version tags');
-  assert.match(qualification!, /name: Record untagged commit qualification[\s\S]*?::notice::Qualification run for untagged commit/, 'untagged qualification is clearly reported');
-  assert.match(publish!, /needs:\s*\[package-apps,\s*release-qualification\]/, 'publication depends on current-source qualification');
+  assert.doesNotMatch(workflow, /^  release-qualification:/m);
+  assert.match(workflow, /package-apps:[\s\S]*?needs:\s*\[linux-gnu,\s*linux-reliability,\s*macos\]/, 'packaging depends on platform tests');
+  assert.match(publish!, /needs:\s*\[package-apps\]/);
+  assert.match(publish!, /MDB_RELEASE_PROFILE:\s*installer-preview/, 'preview publication requires a distinct signed profile');
+  assert.doesNotMatch(publish!, /verify:all|verify:release|release-report|qualification-evidence/);
   assert.match(publish!, /environment:\s*engram-release/, 'publication requires the separately protected owner review environment');
   assert.match(publish!, /ENGRAM_RELEASE_AUTHORIZATION_JSON:\s*\$\{\{\s*secrets\.ENGRAM_RELEASE_AUTHORIZATION_JSON\s*\}\}/, 'publication requires an owner-signed authorization secret');
   assert.match(publish!, /ENGRAM_RELEASE_AUTHORIZATION_PUBLIC_KEY:\s*\$\{\{\s*secrets\.ENGRAM_RELEASE_AUTHORIZATION_PUBLIC_KEY\s*\}\}/, 'the verifier uses the separately configured trust key');
   assert.ok(publish!.indexOf('node dist/scripts/verify-release-authorization.js') < publish!.indexOf('gh release create'), 'authorization is verified before the publication command');
   assert.match(publish!, /name: Publish the explicitly selected version tag\n\s+if:\s*startsWith\(github\.ref,\s*'refs\/tags\/v'\)/, 'release creation is impossible on a branch ref');
   assert.match(publish!, /--prerelease/, 'created releases remain prereleases');
-  assert.ok(workflow.includes('[[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\\.[0-9]+\\.[0-9]+'), 'release qualification accepts only semantic-version-shaped tags');
+  assert.ok(workflow.includes('[[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\\.[0-9]+\\.[0-9]+'), 'publication accepts only semantic-version-shaped tags');
   assert.match(workflow, /git merge-base --is-ancestor "\$GITHUB_SHA" refs\/remotes\/origin\/main/, 'release tags must point to a commit reachable from main');
   const releasePolicy = readFileSync(path.join(root, 'docs/release-publication.md'), 'utf8');
   assert.match(releasePolicy, /Required reviewers limited to the release owner/);
   assert.match(releasePolicy, /Prevent self-review enabled/);
   assert.match(releasePolicy, /Deployment branches\/tags restricted to version tags/);
-  assert.match(workflow, /release-qualification:[\s\S]*?MDB_RELEASE_PROFILE:\s*full-intelligence-beta[\s\S]*?npm run verify:all[\s\S]*?npm run verify:release[\s\S]*?releaseProfile!=='full-intelligence-beta'[\s\S]*?releaseLevel\)\)/, 'full verification and exact selected-profile qualification gate publication');
   assert.match(readFileSync(path.join(root, 'scripts/verify-release.ts'), 'utf8'), /policy\.level === 'NOT_RELEASABLE'[^\n]*process\.exitCode = 1/, 'required selected-profile failures exit nonzero');
   assert.match(readFileSync(path.join(root, 'scripts/verify-release.ts'), 'utf8'), /'full-intelligence-beta'/, 'the default release profile is explicit');
   assert.match(readFileSync(path.join(root, 'docs/release-profile-contract.md'), 'utf8'), /local editable list is not proof/);
@@ -64,13 +61,10 @@ test('release qualification always follows platform verification, while publicat
   assert.match(nonTag.stderr, /Release authorization rejected: a semantic version tag ref is required/, 'branch ref failure is clear and does not depend on authorization secrets or evidence');
 });
 
-test('macOS suite reports are uploaded and imported as optional release qualification evidence', () => {
+test('macOS suite reports remain available for QA', () => {
   const workflow = readFileSync(path.join(root, '.github/workflows/ci.yml'), 'utf8');
   const macos = /  macos:\n([\s\S]*?)(?=\n  [a-zA-Z0-9_-]+:|$)/.exec(workflow)?.[1] ?? '';
-  const qualification = /  release-qualification:\n([\s\S]*?)(?=\n  [a-zA-Z0-9_-]+:|$)/.exec(workflow)?.[1] ?? '';
   assert.match(macos, /name: suite-reports-darwin[\s\S]*?path: \|[\s\S]*?verification\/\*\/report\.json[\s\S]*?if-no-files-found: error/);
-  assert.match(qualification, /continue-on-error: true[\s\S]*?name: suite-reports-darwin[\s\S]*?path: verification\/platform-reports\/darwin/);
-  assert.match(qualification, /name: Qualify release gates[\s\S]*?MDB_PLATFORM_REPORTS_DIR: verification\/platform-reports/);
   for (const suite of ['acid', 'security', 'search', 'intelligence', 'recovery', 'platform', 'memory', 'profile', 'wiki', 'dream', 'adaptive', 'query', 'unix']) assert.ok(macos.includes(`npm run verify:${suite}`), `macOS runs verify:${suite}`);
 });
 

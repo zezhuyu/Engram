@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="550" viewBox="0 0 1120 550" role="img" aria-labelledby="title desc">
+  <title id="title">One Engram database for connected AI clients</title>
+  <desc id="desc">Codex, Claude Code, and other compatible MCP clients send authenticated requests to an Engram server. The server checks each credential’s permissions before accessing the same Markdown vault.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="10" markerHeight="10" orient="auto-start-reverse">
+      <path d="M1 1l7 4-7 4" fill="none" stroke="#6554b4" stroke-width="1.6"/>
+    </marker>
+    <style>
+      text { font-family: system-ui,sans-serif; fill: #201c35; }
+      .title { font-size: 37px; font-weight: 720; }
+      .name { font-size: 25px; font-weight: 680; }
+      .detail { font-size: 19px; fill: #514966; }
+      .line { fill: none; stroke: #6554b4; stroke-width: 2.5; }
+    </style>
+  </defs>
+  <rect width="1120" height="550" rx="24" fill="#f6f4fb"/>
+  <text x="56" y="71" class="title">Shared memory across AI clients</text>
+
+  <g fill="#fff" stroke="#d9d1ea" stroke-width="2">
+    <rect x="56" y="116" width="264" height="58" rx="13"/>
+    <rect x="428" y="116" width="264" height="58" rx="13"/>
+    <rect x="800" y="116" width="264" height="58" rx="13"/>
+  </g>
+  <g text-anchor="middle" class="name">
+    <text x="188" y="153">Codex</text>
+    <text x="560" y="153">Claude Code</text>
+    <text x="932" y="153">Other MCP clients</text>
+  </g>
+
+  <g class="line" marker-end="url(#arrow)">
+    <path d="M188 177v32h211v43"/>
+    <path d="M560 177v75"/>
+    <path d="M932 177v32H721v43"/>
+  </g>
+  <text x="580" y="198" class="detail">Authenticated MCP</text>
+  <rect x="284" y="259" width="552" height="87" rx="16" fill="#2e2454"/>
+  <text x="560" y="295" text-anchor="middle" class="name" style="fill:#fff">Engram Server</text>
+  <text x="560" y="324" text-anchor="middle" class="detail" style="fill:#e5ddfb">Checks each client’s workspace and global permissions</text>
+  <path class="line" d="M560 350v48" marker-end="url(#arrow)"/>
+  <rect x="284" y="405" width="552" height="89" rx="16" fill="#e9e1f9" stroke="#c5b8e3" stroke-width="2"/>
+  <text x="560" y="442" text-anchor="middle" class="name">One Engram vault</text>
+  <text x="560" y="470" text-anchor="middle" class="detail">Workspace memory, shared knowledge, and wiki</text>
+</svg>

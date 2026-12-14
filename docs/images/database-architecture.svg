@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1120" height="640" viewBox="0 0 1120 640" role="img" aria-labelledby="title desc">
+  <title id="title">Engram vault architecture</title>
+  <desc id="desc">The server enforces workspace, collection, and global permissions. The vault contains workspaces and their collections, as well as individually scoped global wiki, shared, profile, and discoveries areas. Markdown revisions, imported originals, and the committed journal are canonical. Search indexes and navigation can be rebuilt.</desc>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="10" markerHeight="10" orient="auto">
+      <path d="M1 1l7 4-7 4" fill="none" stroke="#6554b4" stroke-width="1.6"/>
+    </marker>
+    <style>
+      text { font-family: system-ui,sans-serif; fill: #201c35; }
+      .title { font-size: 37px; font-weight: 720; }
+      .name { font-size: 25px; font-weight: 680; }
+      .detail { font-size: 19px; fill: #514966; }
+      .label { font-size: 19px; font-weight: 650; }
+    </style>
+  </defs>
+  <rect width="1120" height="640" rx="24" fill="#f6f4fb"/>
+  <text x="56" y="71" class="title">Inside the Engram vault</text>
+  <rect x="56" y="105" width="1008" height="58" rx="13" fill="#2e2454"/>
+  <text x="560" y="142" text-anchor="middle" class="detail" style="fill:#fff">Server access checks · Workspace, collection, and global permissions</text>
+
+  <g fill="#fff" stroke="#d9d1ea" stroke-width="2">
+    <rect x="56" y="188" width="496" height="170" rx="17"/>
+    <rect x="568" y="188" width="496" height="170" rx="17"/>
+  </g>
+  <text x="78" y="228" class="name">Workspace buckets</text>
+  <text x="78" y="257" class="detail">Project memory, with optional collections</text>
+  <text x="590" y="228" class="name">Global buckets</text>
+  <text x="590" y="257" class="detail">Each area has its own permissions</text>
+  <g fill="#eee8f8">
+    <rect x="78" y="283" width="216" height="48" rx="10"/>
+    <rect x="306" y="283" width="224" height="48" rx="10"/>
+    <rect x="590" y="283" width="74" height="48" rx="10"/>
+    <rect x="672" y="283" width="94" height="48" rx="10"/>
+    <rect x="774" y="283" width="92" height="48" rx="10"/>
+    <rect x="874" y="283" width="166" height="48" rx="10"/>
+  </g>
+  <g class="label" text-anchor="middle">
+    <text x="186" y="314">Research</text>
+    <text x="418" y="314">Engineering</text>
+    <text x="627" y="314">Wiki</text>
+    <text x="719" y="314">Shared</text>
+    <text x="820" y="314">Profile</text>
+    <text x="957" y="314">Discoveries</text>
+  </g>
+
+  <rect x="56" y="376" width="1008" height="83" rx="15" fill="#e9e1f9" stroke="#c5b8e3" stroke-width="2"/>
+  <text x="560" y="413" text-anchor="middle" class="name">Canonical storage</text>
+  <text x="560" y="441" text-anchor="middle" class="detail">Markdown revisions · Preserved imported files · Committed journal</text>
+  <path d="M560 465v55" fill="none" stroke="#6554b4" stroke-width="2.5" marker-end="url(#arrow)"/>
+  <text x="581" y="499" class="detail">Rebuild from the vault</text>
+  <rect x="56" y="527" width="1008" height="59" rx="13" fill="#fff" stroke="#d9d1ea" stroke-width="2"/>
+  <text x="560" y="564" text-anchor="middle" class="label">Derived data · Search indexes, including optional SQLite, and navigation</text>
+</svg>
