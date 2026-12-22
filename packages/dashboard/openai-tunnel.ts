@@ -3,13 +3,14 @@ import path from 'node:path';
 import { randomBytes } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import type { Vault } from '../core/vault.js';
-import { createHttpCredential, listHttpCredentials, revokeHttpCredential, rotateHttpCredential } from '../mcp/credentials.js';
+import { createHttpCredential, listHttpCredentials, revokeHttpCredential, rotateHttpCredential, updateHttpCredentialPermissions } from '../mcp/credentials.js';
 import { findExecutable } from '../models/cli.js';
 import { PERSONAL_WORKSPACE_ID } from '../chat/projects.js';
 
 export type GatewayWorkspace = { name: string; workspace: string; collection?: string; allowWrites: boolean; credentialId: string; tokenEnv: string };
 type OpenAIConfig = { profileName: string; workspaces: GatewayWorkspace[]; allowAnyWorkspaceByName?: boolean; chatGPTMayWrite?: boolean; writePolicyVersion?: number; dynamicWritableWorkspaces?: string[]; gatewayWorkspaceNames?: string[]; gatewayCredentialId?: string; gatewayTokenEnv?: string; defaultRowRemoved?: boolean };
 const slug = /^[a-z0-9](?:[a-z0-9_-]{0,38}[a-z0-9])?$/;
+const workspaceIdPattern = /^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$/;
 const identifier = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
 export const TUNNEL_HEALTH_PORT = 3337;
 const TUNNEL_STARTING_GRACE_MS = 15_000;
@@ -82,7 +83,7 @@ async function setOpenAIAutoStart(root: string, enabled: boolean): Promise<void>
 export async function openAIConfig(root: string, vault?: Vault) {
   const all = await readStore(root), saved = all.openai ?? {}, env = await readEnv(path.join(configDir(), 'chatgpt-tunnel.env'));
   const rows: GatewayWorkspace[] = Array.isArray(saved.workspaces) ? saved.workspaces : [];
-  const accessible: string[] = vault ? (await vault.listWorkspaces()).map(item => item.id).filter(name => slug.test(name)) : Array.isArray(saved.gatewayWorkspaceNames) ? saved.gatewayWorkspaceNames : [];
+  const accessible: string[] = vault ? (await vault.listWorkspaces()).map(item => item.id).filter(name => workspaceIdPattern.test(name)) : Array.isArray(saved.gatewayWorkspaceNames) ? saved.gatewayWorkspaceNames : [];
   const writable = new Set<string>(saved.chatGPTMayWrite === false ? [] : Array.isArray(saved.dynamicWritableWorkspaces) ? saved.dynamicWritableWorkspaces : accessible);
   const explicit = new Map(rows.map((row: GatewayWorkspace) => [row.name, row]));
   const writesEnabled = saved.chatGPTMayWrite !== false;
@@ -147,14 +148,14 @@ async function saveGatewayFiles(rows: GatewayWorkspace[], profileName: string, d
 function gatewayPermissions(names: string[], writable: string[], writesEnabled: boolean): string[] {
   return [...names.flatMap(name => [`workspace:${name}:read`, ...(writesEnabled && writable.includes(name) ? [`workspace:${name}:write`] : [])]), 'global:profile:read', ...(writesEnabled ? ['global:profile:write', 'global:wiki:write'] : []), 'global:shared:read', 'global:wiki:read'].sort();
 }
-async function syncChatGateway(root: string, vault: Vault): Promise<void> {
+export async function syncChatGateway(root: string, vault: Vault): Promise<void> {
   let store = await readStore(root), cfg: OpenAIConfig = { ...empty(), ...(store.openai ?? {}) };
   let workspaces = await vault.listWorkspaces();
   if (!workspaces.some(item => item.id === PERSONAL_WORKSPACE_ID)) {
     await vault.createWorkspace(PERSONAL_WORKSPACE_ID, 'Personal conversations and account-scoped chat registry');
     workspaces = await vault.listWorkspaces();
   }
-  const names = workspaces.map(item => item.id).filter(name => slug.test(name)).sort();
+  const names = workspaces.map(item => item.id).filter(name => workspaceIdPattern.test(name)).sort();
   const allowWrites = cfg.chatGPTMayWrite !== false;
   const savedWritable = cfg.writePolicyVersion === 16 && Array.isArray(cfg.dynamicWritableWorkspaces) ? cfg.dynamicWritableWorkspaces : names;
   const writable = allowWrites ? [...new Set(savedWritable)].filter(name => names.includes(name)) : [];
@@ -168,7 +169,8 @@ async function syncChatGateway(root: string, vault: Vault): Promise<void> {
   const envFile = path.join(configDir(), 'keyed-gateway.env'), env = await readEnv(envFile);
   let credential: { id: string; token: string } | undefined;
   if (!current) credential = await createHttpCredential(vault, actorId, permissions);
-  else if (JSON.stringify([...current.permissions].sort()) !== JSON.stringify(permissions) || !env.get(tokenEnv)) credential = await rotateHttpCredential(vault, current.id, permissions);
+  else if (!env.get(tokenEnv)) credential = await rotateHttpCredential(vault, current.id, permissions);
+  else await updateHttpCredentialPermissions(vault, current.id, permissions);
   if (credential) env.set(tokenEnv, credential.token);
   const gatewayCredentialId = credential?.id ?? current?.id ?? cfg.gatewayCredentialId;
   if (!gatewayCredentialId) throw new Error('ChatGPT gateway credential could not be configured');
@@ -234,7 +236,7 @@ export async function setOpenAIByNameEnabled(root: string, vault: Vault, enabled
   await writeStore(root, { ...store, openai: cfg }); await syncChatGateway(root, vault);
 }
 export async function setOpenAIWorkspaceWriteAccess(root: string, vault: Vault, name: string, allowWrites: boolean): Promise<void> {
-  if (!slug.test(name) || typeof allowWrites !== 'boolean') throw new Error('Workspace write setting is invalid');
+  if (!workspaceIdPattern.test(name) || typeof allowWrites !== 'boolean') throw new Error('Workspace write setting is invalid');
   await syncChatGateway(root, vault);
   const store = await readStore(root), cfg: OpenAIConfig = { ...empty(), ...(store.openai ?? {}) }, row = cfg.workspaces.find(item => item.name === name);
   if (row && row.credentialId !== cfg.gatewayCredentialId) { await upsertOpenAIWorkspace(root, vault, { name: row.name, workspace: row.workspace, collection: row.collection, allowWrites }); return; }
@@ -514,7 +516,17 @@ export async function ensureOpenAIServicesRunning(root: string, vault?: Vault, p
     if (missing.length) return { action: 'not-configured', detail: missing.join(', ') };
     const services = await Promise.all(['dev.engram.keyed-gateway', 'dev.engram.tunnel-client'].map(label => serviceStatus(label, platform)));
     if (services.some(service => service.statusUnknown)) return { action: 'failed', detail: 'service manager status is unavailable' };
-    if (services.every(service => service.running)) return { action: 'running' };
+    if (services.every(service => service.running)) {
+      if (vault) {
+        const config = (await readStore(root)).openai as OpenAIConfig | undefined;
+        const names = (await vault.listWorkspaces()).map(item => item.id).filter(name => workspaceIdPattern.test(name)).sort();
+        if (JSON.stringify(names) !== JSON.stringify([...(config?.gatewayWorkspaceNames ?? [])].sort())) {
+          await controlOpenAIServices(root, 'restart', vault, platform);
+          return { action: 'started' };
+        }
+      }
+      return { action: 'running' };
+    }
     await controlOpenAIServices(root, 'start', vault, platform);
     return { action: 'started' };
   } catch (error) { return { action: 'failed', detail: (error as Error).message }; }

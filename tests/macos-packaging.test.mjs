@@ -1,5 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { stage } from '../macos/update.mjs';
 import { cp, mkdtemp, mkdir, writeFile, readFile, rm, access, stat } from 'node:fs/promises';
 import { tmpdir, platform } from 'node:os';
 import { join } from 'node:path';
@@ -138,19 +140,19 @@ test('native packaging fixture creates both signed app bundles and directly moun
     await packageMacApps(join(root, 'output'), backend);
     for (const role of ['Client', 'Server']) {
       const contents = join(root, 'output', `Engram ${role}.app/Contents`);
-      for (const file of ['MacOS/Engram', 'MacOS/engram-worker', 'Resources/Engram.icns', 'Resources/menu_bar.png']) await access(join(contents, file));
+      for (const file of ['MacOS/Engram', 'MacOS/engram-worker', 'Resources/Engram.icns', 'Resources/menu_bar.png', 'Resources/LICENSE', 'Resources/update.mjs', 'Resources/update.json']) await access(join(contents, file));
       for (const file of ['Resources/backend/runtime/bin/node', 'Resources/backend/app/bin/mdb.js']) await access(join(contents, file));
       const plist = await readFile(join(contents, 'Info.plist'), 'utf8');
       assert.match(plist, /LSUIElement/);
       assert.match(plist, new RegExp(`<key>EngramRole</key><string>${role.toLowerCase()}</string>`));
-      assert.equal(spawnSync('codesign', ['--verify', '--deep', join(root, 'output', `Engram ${role}.app`)]).status, 0);
+      assert.equal(spawnSync('codesign', ['--verify', '--deep', '--strict', join(root, 'output', `Engram ${role}.app`)]).status, 0);
     }
     for (const role of ['Client', 'Server']) {
       const lower = role.toLowerCase(); const name = `Engram ${role}`;
       const packageDir = join(root, `release/engram-${lower}-darwin-arm64-test`);
       const app = join(root, 'output', `${name}.app`);
       await mkdir(packageDir, { recursive: true });
-      await cp(app, join(packageDir, `${name}.app`), { recursive: true });
+      assert.equal(spawnSync('ditto', [app, join(packageDir, `${name}.app`)]).status, 0);
       await cp(join(root, 'output/install-macos-boot.mjs'), join(packageDir, 'install-macos-boot.mjs'));
       await cp(join(root, 'output/README.md'), join(packageDir, 'README.md'));
       const image = `${packageDir}.dmg`;
@@ -163,6 +165,16 @@ test('native packaging fixture creates both signed app bundles and directly moun
         await access(join(mount, 'install-macos-boot.mjs'));
         await access(join(mount, 'README.md'));
       } finally { spawnSync('hdiutil', ['detach', '-quiet', mount]); }
+      const build = JSON.parse(await readFile(join(app, 'Contents/Resources/update.json'), 'utf8'));
+      const bytes = await readFile(image);
+      const update = {
+        ...build, url: 'https://github.com/zezhuyu/Engram/releases/download/test/fixture.dmg',
+        size: bytes.length, digest: 'sha256:' + createHash('sha256').update(bytes).digest('hex')
+      };
+      const staged = await stage(update, root, async () => new Response(bytes));
+      assert.equal(await readFile(join(staged, 'Contents/Resources/LICENSE'), 'utf8'),
+        await readFile(new URL('../LICENSE', import.meta.url), 'utf8'));
+      await assert.rejects(stage({ ...update, arch: 'invalid' }, root, async () => new Response(bytes)), /Wrong installer build/);
     }
   } finally { await rm(root, { recursive: true, force: true }); }
 });

@@ -94,7 +94,7 @@ test('standalone packaging excludes source maps and upstream reference corpora w
   const source = readFileSync(path.join(root, 'scripts/standalone.mjs'), 'utf8'); const copy = /for \(const path of \[([^\]]*)\]\)/.exec(source);
   assert.ok(copy, 'the bundle copy list must stay a single explicit allowlist in scripts/standalone.mjs');
   const bundlePaths = [...copy[1]!.matchAll(/'([^']+)'/g)].map(m => m[1]);
-  assert.deepEqual(bundlePaths, ['dist/packages', 'dist/integrations', 'bin', 'skills', 'package.json', 'package-lock.json']);
+  assert.deepEqual(bundlePaths, ['dist/packages', 'dist/integrations', 'bin', 'skills', 'package.json', 'package-lock.json', 'LICENSE']);
   assert.ok(!bundlePaths.includes('dist'), 'standalone bundles must not copy compiled tests, fixtures, or build scripts');
   assert.ok(bundlePaths.includes('dist/packages') && bundlePaths.includes('dist/integrations'), 'standalone bundle retains compiled runtime and SDK integrations');
   assert.match(source, /removeSourceMaps\(join\(out, 'app', 'dist'\)\)/);
@@ -106,7 +106,7 @@ test('standalone packaging excludes source maps and upstream reference corpora w
   assert.match(client, /\['dist\/packages', 'dist\/integrations', 'skills'\]/, 'client package carries the runtime skill directory');
   assert.ok(statSync(path.join(root, 'dist/packages/dashboard/server.js')).isFile(), 'dashboard server is compiled into the packaged runtime tree');
   assert.ok(statSync(path.join(root, 'dist/packages/dashboard/ui/view-model.js')).isFile(), 'embedded dashboard UI module is compiled into the packaged runtime tree');
-  assert.match(client, /files: \['bin\/', 'dist\/', 'skills\/', 'README\.md'\]/, 'npm tarball allowlist carries skills without tests or verification artifacts');
+  assert.match(client, /files: \['bin\/', 'dist\/', 'skills\/', 'README\.md', 'LICENSE'\]/, 'npm tarball allowlist carries skills and the license without tests or verification artifacts');
   assert.match(client, /skills\/upstream-kb/);
   assert.match(client, /optionalDependencies:/);
   assert.deepEqual(walk(path.join(root, 'dist')).filter(f => PROTOTYPE.test(f) || f.includes('scripts/profiling')), [], 'compiled output must not contain prototypes or profiling tooling');

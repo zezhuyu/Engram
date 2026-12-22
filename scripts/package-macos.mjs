@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Build native client/server menu bar apps around the existing standalone runtime.
-import { cp, mkdir, readFile, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { cp, mkdir, readFile, mkdtemp, rm, symlink, writeFile } from 'node:fs/promises';
 import { spawnSync } from 'node:child_process';
 import { arch, platform, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
@@ -91,8 +91,20 @@ export async function packageMacApps(destination, backend) {
       const menuIcon = join(temporary, 'menu_bar@2x.png');
       run('sips', ['-z', '40', '40', join(root, 'macos/assets/menu_bar.png'), '--out', menuIcon]);
       await cp(menuIcon, join(contents, 'Resources/menu_bar.png'));
+      const env = process.env;
+      const tag = env.GITHUB_REF_TYPE === 'tag' ? env.GITHUB_REF_NAME :
+        env.GITHUB_RUN_ID ? 'build-' + env.GITHUB_RUN_ID + '-' + env.GITHUB_RUN_ATTEMPT : 'local';
+      await cp(join(root, 'macos/update.mjs'), join(contents, 'Resources/update.mjs'));
+      await writeFile(join(contents, 'Resources/update.json'), JSON.stringify({
+        role, arch: arch(), tag, sha: env.GITHUB_SHA, builtAt: new Date().toISOString()
+      }));
+      await cp(join(root, 'LICENSE'), join(contents, 'Resources/LICENSE'));
       await cp(bundle, join(contents, 'Resources/backend'), { recursive: true, verbatimSymlinks: true });
-      await writeFile(join(contents, 'MacOS/engram-worker'), workerLauncher(role), { mode: 0o755 });
+      // Seal the shell launcher as a resource; strict code signing expects
+      // executables under MacOS to contain signed Mach-O code. Keep the old
+      // path as an in-bundle symlink for installed launchd definitions.
+      await writeFile(join(contents, 'Resources/engram-worker'), workerLauncher(role), { mode: 0o755 });
+      await symlink('../Resources/engram-worker', join(contents, 'MacOS/engram-worker'));
       const plist = `<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">\n<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>org.engram.${role}</string><key>CFBundleName</key><string>${name}</string><key>CFBundleExecutable</key><string>Engram</string><key>CFBundlePackageType</key><string>APPL</string><key>CFBundleVersion</key><string>${metadata.version}</string><key>CFBundleShortVersionString</key><string>${metadata.version}</string><key>CFBundleIconFile</key><string>Engram.icns</string><key>LSUIElement</key><true/><key>NSHighResolutionCapable</key><true/><key>LSMinimumSystemVersion</key><string>13.0</string><key>EngramRole</key><string>${role}</string></dict></plist>\n`;
       await writeFile(join(contents, 'Info.plist'), plist);
       run('plutil', ['-lint', join(contents, 'Info.plist')]);

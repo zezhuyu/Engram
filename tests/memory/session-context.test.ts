@@ -92,7 +92,7 @@ test('SessionStart host output snapshots and agent permission template are expli
   const codex = await runContextHook({ host: 'codex', ...common });
   assert.equal(codex.output, `${context.text}\n`, 'Codex stdout format snapshot; live host injection remains unverified');
   const generic = await execute(['credential', 'permissions-template', '--agent', '--root', path.join(root, 'unused')]);
-  assert.match(String(generic), /workspace:<ID>:read,workspace:<ID>:write,global:profile:read,global:shared:read,global:wiki:read/);
+  assert.match(String(generic), /workspace:<ID>:read,workspace:<ID>:write,global:profile:read,global:shared:read,global:wiki:read,global:wiki:write/);
   assert.match(String(generic), /global:discoveries:read/); assert.match(String(generic), /rotate issues a new id and token.*restart its agents/);
   const named = await execute(['credential', 'permissions-template', '--agent', '--workspace', 'proj,personal', '--root', path.join(root, 'unused')]);
   assert.match(String(named), /workspace:proj:read,workspace:proj:write,workspace:personal:read,workspace:personal:write/);

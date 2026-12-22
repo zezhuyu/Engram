@@ -83,7 +83,7 @@ async function packageBundle() {
   // fixtures, and build scripts into dist; copying the whole tree would ship
   // synthetic credentials and non-runtime material in client/server bundles.
   await mkdir(join(out, 'app', 'dist'), { recursive: true });
-  for (const path of ['dist/packages', 'dist/integrations', 'bin', 'skills', 'package.json', 'package-lock.json']) {
+  for (const path of ['dist/packages', 'dist/integrations', 'bin', 'skills', 'package.json', 'package-lock.json', 'LICENSE']) {
     run('cp', ['-R', join(root, path), join(out, 'app', path)]);
   }
   // The dashboard imports this dependency-free parser from the build-script tree; ship that one file, not the scripts.

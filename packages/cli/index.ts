@@ -18,7 +18,7 @@ import { touchActivity } from '../adaptive/activity.js';
 import { mapCommand, remoteTarget, runRemote, usesServer } from './remote.js';
 import { findTrustedBinding } from '../core/project-trust.js';
 import { dashboardUrl, manageClientService, runClientDaemon } from './service.js';
-import { createHttpCredential, credentialAudit, revokeHttpCredential, rotateHttpCredential } from '../mcp/credentials.js';
+import { createHttpCredential, credentialAudit, revokeHttpCredential, rotateHttpCredential, updateHttpCredentialPermissions } from '../mcp/credentials.js';
 import { createRegistration, revokeRegistration } from '../memory/capture.js';
 import { drainRemoteCaptureSpool, queueRemoteCapture } from '../memory/remote-spool.js';
 import type { JobKind } from '../intelligence/index.js';
@@ -82,7 +82,7 @@ project trust-codex-hooks [--yes] [--project-dir PATH] | unbind --root DIR [--dr
 project refresh-context [--project-dir PATH] [--remote]   Rewrite the managed blocks from the current accepted profile
 doctor --project [--project-dir PATH] [--no-probe]        Per-feature PASS/INCOMPLETE/DISABLED/FAIL/NOT_RUN report for this project
 doctor | verify | recover | reconcile
-credential permissions-template --agent [--workspace ID[,ID...]] | create --actor ID --permissions SCOPE:read,SCOPE:write | rotate ID [--permissions ...] | revoke ID | audit
+credential permissions-template --agent [--workspace ID[,ID...]] | create --actor ID --permissions SCOPE:read,SCOPE:write | rotate ID [--permissions ...] | permissions ID --permissions LIST | revoke ID | audit
 workspace create ID | list | info ID | describe ID --description TEXT | reactivate NAME | grant ID ACTOR --permissions read,write | revoke ID ACTOR
 collection create ID --workspace ID | list --workspace ID | info ID --workspace ID
 put --scope workspace:ID[:COLLECTION] --kind note --title TITLE --body TEXT [--file PATH]
@@ -735,10 +735,11 @@ export async function execute(argv: string[]): Promise<unknown> {
         if (!flags.agent) throw new MDBError('INVALID_ARGUMENT', 'Use `mdb credential permissions-template --agent`');
         const workspaces = list(flags, 'workspace');
         if (workspaces?.some(id => !/^[a-zA-Z0-9][a-zA-Z0-9._-]{0,63}$/.test(id))) throw new MDBError('INVALID_ARGUMENT', 'Workspace ids must be valid ids');
-        const permissions = [...(workspaces?.length ? workspaces.flatMap(id => [`workspace:${id}:read`, `workspace:${id}:write`]) : ['workspace:<ID>:read', 'workspace:<ID>:write']), 'global:profile:read', 'global:shared:read', 'global:wiki:read'];
-        return `Recommended owner-agent permissions (grant each workspace separately in the vault):\n${permissions.join(',')}\nOptional: workspace:create\nDo not grant: global:discoveries:read or any global write permission.\nWorkspace vault grants are also required. credential rotate issues a new id and token; update the consumer token file and restart its agents.`;
+        const permissions = [...(workspaces?.length ? workspaces.flatMap(id => [`workspace:${id}:read`, `workspace:${id}:write`]) : ['workspace:<ID>:read', 'workspace:<ID>:write']), 'global:profile:read', 'global:shared:read', 'global:wiki:read', 'global:wiki:write'];
+        return `Recommended owner-agent permissions (grant each workspace separately in the vault):\n${permissions.join(',')}\nOptional: workspace:create\nDo not grant: global:discoveries:read or unrelated global write permissions.\nWorkspace vault grants are also required. credential rotate issues a new id and token; update the consumer token file and restart its agents.`;
       }
       if (sub === 'create') return createHttpCredential(v, required(text(flags, 'actor'), '--actor'), required(text(flags, 'permissions'), '--permissions').split(',').map(value => value.trim()).filter(Boolean));
+      if (sub === 'permissions') { await updateHttpCredentialPermissions(v, required(third, 'credential ID'), required(text(flags, 'permissions'), '--permissions').split(',').map(value => value.trim()).filter(Boolean)); return { updated: true }; }
       if (sub === 'rotate') return rotateHttpCredential(v, required(third, 'credential ID'), text(flags, 'permissions')?.split(',').map(value => value.trim()).filter(Boolean));
       if (sub === 'revoke') return { revoked: await revokeHttpCredential(v, required(third, 'credential ID')) };
       if (sub === 'audit') return credentialAudit(v);

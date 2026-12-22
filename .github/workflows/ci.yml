@@ -72,7 +72,7 @@ jobs:
         with: { node-version: 22, cache: npm }
       - run: npm ci
       - run: npm run verify
-      - run: node --test tests/macos-packaging.test.mjs
+      - run: node --test tests/macos-packaging.test.mjs tests/macos-update.test.mjs
       - run: npm run verify:acid && npm run verify:security && npm run verify:search && npm run verify:intelligence && npm run verify:recovery && npm run verify:platform && npm run verify:memory && npm run verify:profile && npm run verify:wiki && npm run verify:dream && npm run verify:adaptive && npm run verify:query && npm run verify:unix
       - uses: actions/upload-artifact@v4
         if: always()

@@ -117,6 +117,10 @@ npm run verify
 
 Read the [architecture guide](docs/architecture.md) before changing storage or retrieval. Make vault writes through the SDK or CLI so permissions, revision history, and the journal stay consistent. The [operations guide](docs/operations.md) covers running and maintaining a server.
 
+## License
+
+Engram is licensed under the [MIT License](LICENSE). Bundled third-party components retain their own licenses.
+
 ## Documentation
 
 | I want to… | Start here |

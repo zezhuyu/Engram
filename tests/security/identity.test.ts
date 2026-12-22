@@ -6,7 +6,7 @@ import path from 'node:path';
 import { Vault } from '../../packages/core/vault.js';
 import { Engram } from '../../packages/sdk/index.js';
 import { toolsFor } from '../../packages/mcp/index.js';
-import { createHttpCredential, credentialAudit, isValidRemotePermission, resolveHttpActor, revokeHttpCredential, rotateHttpCredential } from '../../packages/mcp/credentials.js';
+import { createHttpCredential, credentialAudit, isValidRemotePermission, resolveHttpActor, revokeHttpCredential, rotateHttpCredential, updateHttpCredentialPermissions } from '../../packages/mcp/credentials.js';
 
 test('credential rotation atomically revokes the old bearer, preserves identity, narrows scopes, and audits without secrets', async t => {
   const root = await fs.mkdtemp(path.join(os.tmpdir(), 'mdb-identity-')); t.after(() => fs.rm(root, { recursive: true, force: true }));
@@ -56,4 +56,16 @@ test('workspace:create is explicit, capped, audited, actor-only and exposed only
   assert.deepEqual(audit, [{ actorId: 'auto', workspaceId: 'new-project', at: audit[0]!.at, autoCreated: true }]); assert.ok(Number.isFinite(Date.parse(audit[0]!.at)));
   const names = (toolset: string) => toolsFor(owner, toolset).map(tool => tool.name);
   assert.ok(names('remote-web').includes('engram_workspace_ensure')); assert.ok(!names('standard').includes('engram_workspace_ensure'));
+});
+
+test('owner can add wiki writes to an existing credential without invalidating its token', async t => {
+  const root = await fs.mkdtemp(path.join(os.tmpdir(), 'mdb-credential-permissions-')); t.after(() => fs.rm(root, { recursive: true, force: true }));
+  const owner = new Vault(root); await owner.init();
+  const existing = await createHttpCredential(owner, 'wiki-agent', ['global:wiki:read']);
+  const actor = await resolveHttpActor(root, `Bearer ${existing.token}`); assert.ok(actor);
+  await assert.rejects(updateHttpCredentialPermissions(new Vault(root, actor), existing.id, ['global:wiki:write']), { code: 'NOT_FOUND_OR_FORBIDDEN' });
+  await updateHttpCredentialPermissions(owner, existing.id, ['global:wiki:read', 'global:wiki:write']);
+  const updated = await resolveHttpActor(root, `Bearer ${existing.token}`); assert.ok(updated);
+  assert.equal(updated.authId, actor.authId); assert.equal(await new Vault(root, updated).canAccess({ type: 'global', area: 'wiki' }, 'write'), true);
+  assert.equal((await credentialAudit(owner)).at(-1)?.action, 'permissions_updated');
 });

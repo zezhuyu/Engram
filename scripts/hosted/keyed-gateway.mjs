@@ -24,16 +24,17 @@ const entries = registry.map(e => {
   const scope = e.scope; if (!(scope?.type === 'workspace' && /^[A-Za-z0-9._-]{1,100}$/.test(scope.workspaceId ?? ''))) throw new Error(`a workspace scope is required for ${e.name}`);
   return { name: e.name, token, tokenEnv: e.tokenEnv, scope, allowWrites: e.allowWrites === true, window: [] };
 });
+const workspaceIdPattern = /^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$/;
 const dynamicNames = JSON.parse(process.env.GATEWAY_DYNAMIC_WORKSPACES ?? '[]');
 const dynamicTokenEnv = process.env.GATEWAY_DYNAMIC_TOKEN_ENV ?? '';
 const dynamicToken = process.env[dynamicTokenEnv];
 const dynamicWritableWorkspaces = JSON.parse(process.env.GATEWAY_DYNAMIC_WRITABLE_WORKSPACES ?? '[]');
 const dynamicWrites = new Set(dynamicWritableWorkspaces);
 const allowAnyWorkspaceByName = process.env.GATEWAY_ALLOW_ANY_WORKSPACE_BY_NAME !== 'false';
-if (!Array.isArray(dynamicNames) || dynamicNames.some(name => typeof name !== 'string' || !/^[a-z0-9](?:[a-z0-9_-]{0,38}[a-z0-9])?$/.test(name)) || !Array.isArray(dynamicWritableWorkspaces) || dynamicWritableWorkspaces.some(name => typeof name !== 'string' || !dynamicNames.includes(name)) || allowAnyWorkspaceByName && dynamicNames.length && (!dynamicToken || dynamicToken.length < 32)) throw new Error('invalid dynamic workspace access configuration');
+if (!Array.isArray(dynamicNames) || dynamicNames.some(name => typeof name !== 'string' || !workspaceIdPattern.test(name)) || !Array.isArray(dynamicWritableWorkspaces) || dynamicWritableWorkspaces.some(name => typeof name !== 'string' || !dynamicNames.includes(name)) || allowAnyWorkspaceByName && dynamicNames.length && (!dynamicToken || dynamicToken.length < 32)) throw new Error('invalid dynamic workspace access configuration');
 if (!entries.length) throw new Error('no keys configured');
 const WRITE_TOOLS = new Set(['engram_create', 'engram_patch', 'engram_chat_record', 'engram_profile_statement', 'engram_preference_record']);
-const ALLOWED = new Set((process.env.GATEWAY_TOOLS ?? 'engram_capabilities,engram_search,engram_get,engram_create,engram_patch,engram_chat_record,engram_chat_recent,engram_chat_find,engram_preference_record,engram_project_projection,engram_profile_statement').split(','));
+const ALLOWED = new Set((process.env.GATEWAY_TOOLS ?? 'engram_capabilities,engram_search,engram_get,engram_create,engram_patch,engram_chat_record,engram_chat_recent,engram_chat_find,engram_preference_record,engram_project_projection,engram_profile_statement,engram_workspace_list').split(','));
 const writesEnabled = process.env.GATEWAY_WRITES_ENABLED !== 'false';
 const MAX_BODY = 64 * 1024, PER_MINUTE = Number(process.env.GATEWAY_PER_MINUTE ?? 60);
 const byName = new Map(entries.map(e => [e.name, e]));
@@ -42,8 +43,11 @@ const lookup = name => {
   if (normalized === 'wiki') return dynamicToken ? { name: normalized, token: dynamicToken, tokenEnv: dynamicTokenEnv, scope: { type: 'global', area: 'wiki' }, allowWrites: writesEnabled, window: [] } : undefined;
   if (['profile', 'user-insight'].includes(normalized)) return dynamicToken ? { name: normalized, token: dynamicToken, tokenEnv: dynamicTokenEnv, scope: { type: 'global', area: 'profile' }, allowWrites: writesEnabled, window: [] } : undefined;
   const explicit = byName.get(normalized); if (explicit) return explicit;
-  if (!allowAnyWorkspaceByName || !dynamicNames.includes(normalized)) return undefined;
-  return { name: normalized, token: dynamicToken, tokenEnv: dynamicTokenEnv, scope: { type: 'workspace', workspaceId: normalized }, allowWrites: dynamicWrites.has(normalized), window: [] };
+  if (!allowAnyWorkspaceByName) return undefined;
+  const matches = dynamicNames.filter(candidate => candidate.toLowerCase() === normalized.toLowerCase());
+  const workspaceId = dynamicNames.includes(normalized) ? normalized : matches.length === 1 ? matches[0] : undefined;
+  if (!workspaceId) return undefined;
+  return { name: workspaceId, token: dynamicToken, tokenEnv: dynamicTokenEnv, scope: { type: 'workspace', workspaceId }, allowWrites: dynamicWrites.has(workspaceId), window: [] };
 };
 const log = (...a) => console.error(new Date().toISOString(), ...a);
 
@@ -55,7 +59,7 @@ async function up(entry, method, params, id = 1, sessionId) {
 let toolCache;
 const SCOPE_FIELDS = ['scope', 'scopes'];
 const workspaceNames = [...new Set([...entries.map(e => e.name), ...(allowAnyWorkspaceByName ? dynamicNames : []), 'profile', 'user-insight', 'wiki'])];
-const withWorkspace = tool => ({ ...tool, description: `${tool.description ?? ''} Engram stores ChatGPT’s shared memory in personal: conversations are in chat and stated or accepted preferences are in preferences. Omit the workspace to use personal. Start a new conversation unless the user explicitly asks to continue a specific one. Accepted profile statements are under the reserved workspace name profile: pass workspace profile to search them. The Engram wiki (curated knowledge pages) is the reserved workspace name wiki: pass workspace wiki to engram_search or engram_get to find and read wiki pages; there is no separate wiki tool. Wiki writes (engram_create or engram_patch with workspace wiki) work only when the connector allows writes, and you must tell the user the page and the change and get their confirmation first. engram_get takes the objectId from a search result and finds its workspace by itself when you omit workspace. Use engram_project_projection for relevant project context instead of requesting the whole database.`.trim(), inputSchema: { ...tool.inputSchema, properties: { workspace: { type: 'string', description: `Memory space name. Omit to use personal. Reserved names: profile, user-insight and wiki (the Engram wiki; use it to search or read wiki pages). Reachable names: ${workspaceNames.join(', ')}.`, enum: workspaceNames }, ...Object.fromEntries(Object.entries(tool.inputSchema?.properties ?? {}).filter(([k]) => ![...SCOPE_FIELDS, 'workspaceId', 'collectionId', 'collection'].includes(k))) }, required: (tool.inputSchema?.required ?? []).filter(k => ![...SCOPE_FIELDS, 'workspaceId', 'collectionId', 'collection'].includes(k)) } });
+const withWorkspace = tool => ({ ...tool, description: `${tool.description ?? ''} Engram stores ChatGPT’s shared memory in personal: conversations are in chat and stated or accepted preferences are in preferences. Omit the workspace to use personal. Start a new conversation unless the user explicitly asks to continue a specific one. Accepted profile statements are under the reserved workspace name profile: pass workspace profile to search them. The Engram wiki (curated knowledge pages) is the reserved workspace name wiki: pass workspace wiki to engram_search or engram_get to find and read wiki pages; there is no separate wiki tool. Wiki writes (engram_create or engram_patch with workspace wiki) work only when the connector allows writes, and you must tell the user the page and the change and get their confirmation first. engram_get takes the objectId from a search result and finds its workspace by itself when you omit workspace. Use engram_project_projection for relevant project context instead of requesting the whole database.`.trim(), inputSchema: { ...tool.inputSchema, properties: { workspace: { type: 'string', description: `Memory space name. Omit to use personal. Reserved names: profile, user-insight and wiki (the Engram wiki; use it to search or read wiki pages). Use the project workspace ID; access is checked against the current server registry. Call engram_workspace_list to discover currently reachable names.` }, ...Object.fromEntries(Object.entries(tool.inputSchema?.properties ?? {}).filter(([k]) => ![...SCOPE_FIELDS, 'workspaceId', 'collectionId', 'collection'].includes(k))) }, required: (tool.inputSchema?.required ?? []).filter(k => ![...SCOPE_FIELDS, 'workspaceId', 'collectionId', 'collection'].includes(k)) } });
 const forceScope = (entry, name, args) => { if (!entry.scope) return args; const out = { ...args }; for (const key of [...SCOPE_FIELDS, 'workspaceId', 'collectionId']) delete out[key]; if (name === 'engram_search') out.scopes = [entry.scope]; else if (name === 'engram_create' || name === 'engram_capabilities') out.scope = entry.scope; else if (name === 'engram_project_projection' && entry.scope.type === 'workspace') out.workspaceId = entry.scope.workspaceId; return out; };
 const objectInScope = async (entry, objectId, backendSession, requestId) => {
   const response = await up(entry, 'tools/call', { name: 'engram_get', arguments: { objectId } }, requestId, backendSession);
@@ -104,7 +108,7 @@ async function upstreamSession(entry, clientSession) {
   }
   return mapped.get(entry.tokenEnv) || undefined;
 }
-async function tools(sessionId) { if (!toolCache) { const backendSession = sessionId ? await upstreamSession(entries[0], sessionId) : undefined; const r = await up(entries[0], 'tools/list', undefined, 1, backendSession); const parsed = JSON.parse(r.text); toolCache = (parsed.result?.tools ?? []).filter(t => ALLOWED.has(t.name)).map(withWorkspace); } return toolCache; }
+async function tools(sessionId) { if (!toolCache) { const backendSession = sessionId ? await upstreamSession(entries[0], sessionId) : undefined; const r = await up(entries[0], 'tools/list', undefined, 1, backendSession); const parsed = JSON.parse(r.text); toolCache = (parsed.result?.tools ?? []).filter(t => ALLOWED.has(t.name)).map(withWorkspace); if (ALLOWED.has('engram_workspace_list')) toolCache.push({ name: 'engram_workspace_list', description: 'Discover the current authorized memory-space names and whether the gateway permits writes. Use these names in workspace arguments.', inputSchema: { type: 'object', properties: {}, additionalProperties: false } }); } return toolCache; }
 
 async function handle(msg, remote, sessionId) {
   const reply = result => ({ jsonrpc: '2.0', id: msg.id, result }), error = (code, message) => ({ jsonrpc: '2.0', id: msg.id, error: { code, message } });
@@ -112,10 +116,15 @@ async function handle(msg, remote, sessionId) {
   if (msg.method === 'ping') return reply({});
   if (msg.method === 'tools/list') return reply({ tools: await tools(sessionId) });
   if (msg.method === 'tools/call') {
-    const { name, arguments: args = {} } = msg.params ?? {}; const { workspace, ...rest } = args;
+    const { name, arguments: args = {} } = msg.params ?? {};
+    if (name === 'engram_workspace_list' && ALLOWED.has(name) && Object.keys(args).length === 0) {
+      const workspaces = workspaceNames.flatMap(name => { const entry = lookup(name); return entry ? [{ name, allowWrites: writesEnabled && entry.allowWrites }] : []; });
+      return reply({ content: [{ type: 'text', text: JSON.stringify({ workspaces }) }] });
+    }
+    const { workspace, ...rest } = args;
     if ((name === 'engram_get' || name === 'engram_patch') && typeof rest.objectId === 'string') rest.objectId = normalizeObjectId(rest.objectId);
     let selectedWorkspace = workspace === undefined ? (name === 'engram_project_projection' && typeof rest.workspaceId === 'string' ? rest.workspaceId : 'personal') : workspace;
-    if (typeof selectedWorkspace !== 'string' || !/^[a-z0-9](?:[a-z0-9_-]{0,38}[a-z0-9])?$/.test(selectedWorkspace) || Object.keys(rest).some(key => ['scope', 'scopes', 'workspaceId', 'collectionId', 'collection'].includes(key) && !(name === 'engram_project_projection' && key === 'workspaceId'))) { log('DENY invalid-workspace', name); return reply({ isError: true, content: [{ type: 'text', text: 'Workspace not found.' }] }); }
+    if (typeof selectedWorkspace !== 'string' || !workspaceIdPattern.test(selectedWorkspace) || Object.keys(rest).some(key => ['scope', 'scopes', 'workspaceId', 'collectionId', 'collection'].includes(key) && !(name === 'engram_project_projection' && key === 'workspaceId'))) { log('DENY invalid-workspace', name); return reply({ isError: true, content: [{ type: 'text', text: 'Workspace not found.' }] }); }
     if (name === 'engram_get' && workspace === undefined && typeof rest.objectId === 'string') {
       const resolved = await resolveObjectName(rest.objectId, sessionId, msg.id).catch(() => undefined);
       if (resolved && resolved !== selectedWorkspace) { log('ROUTE', name, selectedWorkspace, '->', resolved); selectedWorkspace = resolved; }

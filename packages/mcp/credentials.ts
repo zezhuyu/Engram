@@ -11,7 +11,7 @@ const actorPattern = /^[A-Za-z0-9][A-Za-z0-9_.-]{0,100}$/;
 const permissionPattern = /^(?:workspace:create|workspace:[A-Za-z0-9][A-Za-z0-9_-]{0,99}:(?:read|write|promote|\*)|workspace:[A-Za-z0-9][A-Za-z0-9_-]{0,99}:collection:[A-Za-z0-9][A-Za-z0-9._-]{0,99}:(?:read|write)|global:(?:wiki|shared|discoveries|profile|\*):(?:read|write|promote|\*))$/;
 export const isValidRemotePermission = (permission: string): boolean => permissionPattern.test(permission) && !permission.includes('*');
 type Credential = { id: string; tokenHash: string; actorId: string; permissions: string[]; createdAt: string; expiresAt?: string; lastUsedAt?: string };
-export interface CredentialAuditEvent { at: string; action: 'created' | 'revoked' | 'rotated' | 'authorization_failed'; attempts?: number; actorId?: string; credentialId?: string; replacementId?: string; permissions?: string[] }
+export interface CredentialAuditEvent { at: string; action: 'created' | 'revoked' | 'rotated' | 'permissions_updated' | 'authorization_failed'; attempts?: number; actorId?: string; credentialId?: string; replacementId?: string; permissions?: string[] }
 type CredentialStore = { version: 1; credentials: Credential[]; audit?: CredentialAuditEvent[] };
 const hash = (token: string) => createHash('sha256').update(token).digest('hex');
 const lastUsedUpdates = new Map<string, { writtenAt: number; pending: boolean }>();
@@ -22,7 +22,7 @@ const appendAudit = (store: CredentialStore, event: CredentialAuditEvent): Crede
 async function readStore(root: string): Promise<CredentialStore> {
   try {
     const store = JSON.parse(await fs.readFile(await safePath(root, FILE), 'utf8')) as CredentialStore;
-    if (store.version !== 1 || !Array.isArray(store.credentials) || store.credentials.some(c => !c || typeof c.id !== 'string' || !/^[a-f0-9]{64}$/.test(c.tokenHash) || !actorPattern.test(c.actorId) || !Array.isArray(c.permissions) || c.permissions.some(p => typeof p !== 'string' || !permissionPattern.test(p)) || c.expiresAt !== undefined && !Number.isFinite(Date.parse(c.expiresAt)) || c.lastUsedAt !== undefined && !Number.isFinite(Date.parse(c.lastUsedAt))) || (store.audit !== undefined && (!Array.isArray(store.audit) || store.audit.length > auditCap || store.audit.some(a => !a || typeof a.at !== 'string' || !['created', 'revoked', 'rotated', 'authorization_failed'].includes(a.action))))) throw new Error('shape');
+    if (store.version !== 1 || !Array.isArray(store.credentials) || store.credentials.some(c => !c || typeof c.id !== 'string' || !/^[a-f0-9]{64}$/.test(c.tokenHash) || !actorPattern.test(c.actorId) || !Array.isArray(c.permissions) || c.permissions.some(p => typeof p !== 'string' || !permissionPattern.test(p)) || c.expiresAt !== undefined && !Number.isFinite(Date.parse(c.expiresAt)) || c.lastUsedAt !== undefined && !Number.isFinite(Date.parse(c.lastUsedAt))) || (store.audit !== undefined && (!Array.isArray(store.audit) || store.audit.length > auditCap || store.audit.some(a => !a || typeof a.at !== 'string' || !['created', 'revoked', 'rotated', 'permissions_updated', 'authorization_failed'].includes(a.action))))) throw new Error('shape');
     return store;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return { version: 1, credentials: [] };
@@ -88,6 +88,22 @@ export async function revokeHttpCredential(owner: Vault, credentialId: string): 
   });
   if (removed) await deleteCredentialReplicaDevices(owner.root, credentialId);
   return removed;
+}
+
+/** Owner-only scoped permission update, retaining the credential identity and token. */
+export async function updateHttpCredentialPermissions(owner: Vault, credentialId: string, permissions: string[]): Promise<void> {
+  if (!owner.actor.permissions.includes('*')) throw new MDBError('NOT_FOUND_OR_FORBIDDEN', 'Owner access is required');
+  const next = [...new Set(permissions)].sort();
+  if (!next.length || next.some(permission => !isValidRemotePermission(permission))) throw new MDBError('INVALID_INPUT', 'Invalid scoped permissions');
+  await withVaultLock(owner.root, async () => {
+    const store = await readStore(owner.root);
+    const credential = store.credentials.find(item => item.id === credentialId);
+    if (!credential) throw new MDBError('NOT_FOUND_OR_FORBIDDEN', 'Credential not found');
+    if (JSON.stringify([...credential.permissions].sort()) === JSON.stringify(next)) return;
+    credential.permissions = next;
+    store.audit = appendAudit(store, { at: new Date().toISOString(), action: 'permissions_updated', actorId: owner.actor.actorId, credentialId, permissions: next });
+    await atomicWrite(owner.root, FILE, JSON.stringify(store, null, 2));
+  });
 }
 
 /** Atomically invalidates the old token and issues a replacement for the same server identity. */

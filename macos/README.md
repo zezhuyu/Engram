@@ -2,6 +2,12 @@
 
 The release contains `Engram Client.app` and `Engram Server.app`. Both use `macos/assets/icon-white.png` (the logo on a white rounded plate; `icon.png` is the transparent original) as their main app icon and `macos/assets/menu_bar.png` as a template menu bar icon. They run as menu bar apps without a Dock window. The Client app supervises the outbox delivery worker and its own loopback-only dashboard; the Server app runs the existing authenticated HTTP MCP gateway. Local agents still connect using their native MCP settings and hooks.
 
+## Updating from GitHub
+
+Install an updater-enabled app once in a writable Applications folder. Open its menu bar icon and choose **Check for Updates…** to check immediately. Both apps also check on launch and every six hours. Choose **Download and Install** to restart the app and its background service, or defer the prompt for a day. A system boot service or a read-only installation requires a manual update.
+
+Local and preview builds follow successful main-branch builds and version tags from [Engram releases](https://github.com/zezhuyu/Engram/releases). Versioned builds follow newer version tags only. Checks send public release queries to GitHub without vault data or credentials. The app matches the role and CPU architecture, verifies GitHub’s SHA-256 digest, and checks the staged app’s code signature, bundle identity and build metadata before swapping it into place. Current signatures are ad hoc. Authenticity depends on GitHub and the repository’s release permissions. macOS may request Files and Folders access again after an update, especially when the vault is on an external drive. If prompted, allow the existing vault location so the server can restart. If Launch Services rejects the replacement, the app attempts to restore the previous bundle.
+
 ## Build and release
 
 `node scripts/package-macos.mjs dist-macos` builds the existing standalone runtime and both apps on the current Mac architecture. An existing standalone bundle may be supplied as the second argument to avoid rebuilding it. CI publishes separate client and server app downloads for macOS arm64 (`.dmg`) and Linux x64 (`.deb`), plus `SHA256SUMS`. Each macOS disk image opens directly to its `.app`, boot-service installer, and this README. Linux Debian packages install each role under `/opt/engram-*` and include systemd installation instructions. Release assets are per-role installable platform packages, not gzip archives.

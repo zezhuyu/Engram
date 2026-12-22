@@ -35,7 +35,142 @@ final class EngramApp: NSObject, NSApplicationDelegate {
         set { UserDefaults.standard.set(newValue, forKey: "launchAtLogin") }
     }
 
+    var updateItem: NSMenuItem!
+    var updating = false
+    @objc func manualUpdate() { checkUpdates(manual: true) }
+
+    func checkUpdates(manual: Bool) {
+        guard !updating else { return }
+        updating = true
+        updateItem.title = "Checking for updates…"
+        runUpdater(["check"], reportError: manual) { offer in
+            guard !offer.isEmpty else {
+                if manual { self.updateNotice("No newer compatible release is available.") }
+                return
+            }
+            let defaults = UserDefaults.standard
+            if !manual && defaults.string(forKey: "laterOffer") == offer &&
+                defaults.double(forKey: "laterUntil") > Date().timeIntervalSince1970 { return }
+            let bundle = Bundle.main.bundleURL
+            let tag = String(offer.prefix(while: { $0 != " " }))
+            let kind = tag.hasPrefix("build-") ? "main preview" : "release"
+            let alert = NSAlert()
+            alert.messageText = "Engram \(self.role.capitalized) update available"
+            let canInstall = !self.bootService && self.files.isWritableFile(atPath: bundle.deletingLastPathComponent().path)
+            alert.informativeText = "GitHub \(kind) \(tag)\n\n" + (canInstall ?
+                "Installing will restart Engram and its background service. macOS may ask you to allow access to your existing vault again." :
+                "This installation requires a manual update. Open the release to download the installer.")
+            alert.addButton(withTitle: canInstall ? "Download and Install" : "View Release")
+            alert.addButton(withTitle: "Remind Me Tomorrow")
+            NSApp.activate(ignoringOtherApps: true)
+            guard alert.runModal() == .alertFirstButtonReturn else {
+                defaults.set(offer, forKey: "laterOffer")
+                defaults.set(Date().timeIntervalSince1970 + 86400, forKey: "laterUntil")
+                return
+            }
+            if !canInstall {
+                NSWorkspace.shared.open(URL(string: "https://github.com/zezhuyu/Engram/releases/tag/" + tag)!)
+                return
+            }
+            self.updating = true
+            self.updateItem.title = "Downloading and verifying update…"
+            self.runUpdater(["stage", offer], reportError: true) { path in
+                self.installUpdate(URL(fileURLWithPath: path))
+            }
+        }
+    }
+
+    func updateNotice(_ message: String) {
+        let alert = NSAlert()
+        alert.messageText = "Engram \(role.capitalized) updates"
+        alert.informativeText = message
+        NSApp.activate(ignoringOtherApps: true)
+        alert.runModal()
+    }
+
+    func runUpdater(_ arguments: [String], reportError: Bool, done: @escaping (String) -> Void) {
+        let resources = Bundle.main.resourceURL!
+        DispatchQueue.global(qos: .utility).async {
+            let process = Process()
+            process.executableURL = resources.appendingPathComponent("backend/runtime/bin/node")
+            process.arguments = [resources.appendingPathComponent("update.mjs").path] + arguments
+            let output = Pipe()
+            process.standardOutput = output
+            process.standardError = output
+            let result: Result<String, Error>
+            do {
+                try process.run()
+                let data = output.fileHandleForReading.readDataToEndOfFile()
+                process.waitUntilExit()
+                let text = String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+                if process.terminationStatus != 0 {
+                    throw NSError(domain: "Engram", code: 1, userInfo: [NSLocalizedDescriptionKey: text])
+                }
+                result = .success(text)
+            } catch { result = .failure(error) }
+            DispatchQueue.main.async {
+                self.updating = false
+                self.updateItem.title = "Check for Updates…"
+                switch result {
+                case .success(let value): done(value)
+                case .failure(let error):
+                    if reportError { self.showError(error) } else { NSLog("Engram update check failed: %@", error.localizedDescription) }
+                }
+            }
+        }
+    }
+
+    func installUpdate(_ staged: URL) {
+        let app = Bundle.main.bundleURL
+        let folder = staged.deletingLastPathComponent()
+        guard folder.lastPathComponent.hasPrefix(".engram-update-"),
+              folder.deletingLastPathComponent().path == app.deletingLastPathComponent().path,
+              staged.lastPathComponent == "Engram \(role.capitalized).app" else {
+            updateNotice("Unexpected staging location. Update cancelled.")
+            return
+        }
+        func swap() -> Bool { renamex_np(app.path, staged.path, UInt32(RENAME_SWAP)) == 0 }
+        guard !bootService, swap() else {
+            try? files.removeItem(at: folder)
+            updateNotice("Unable to replace the app. Check installation permissions.")
+            return
+        }
+        updating = true
+        let config = NSWorkspace.OpenConfiguration()
+        config.createsNewApplicationInstance = true
+        config.arguments = ["--updated-from", String(getpid())]
+        NSWorkspace.shared.openApplication(at: app, configuration: config) { running, error in
+            DispatchQueue.main.async {
+                guard running != nil && error == nil else {
+                    self.updating = false
+                    if swap() { try? self.files.removeItem(at: folder) }
+                    self.updateNotice("Could not launch the update. Check the app in Finder.")
+                    return
+                }
+                self.stopWorker()
+                try? self.files.removeItem(at: folder)
+                NSApp.terminate(nil)
+            }
+        }
+    }
+
     func applicationDidFinishLaunching(_ notification: Notification) {
+        let args = CommandLine.arguments
+        if args.count == 3, args[1] == "--updated-from", let pid = Int32(args[2]), pid > 0 {
+            // Let Launch Services finish opening this instance before the old one stops its worker.
+            DispatchQueue.global().async {
+                for _ in 0..<600 {
+                    if kill(pid, 0) != 0 { break }
+                    usleep(100000)
+                }
+                DispatchQueue.main.async { self.startMenu() }
+            }
+            return
+        }
+        startMenu()
+    }
+
+    func startMenu() {
         if let id = Bundle.main.bundleIdentifier, NSRunningApplication.runningApplications(withBundleIdentifier: id).contains(where: { $0.processIdentifier != getpid() }) { NSApp.terminate(nil); return }
         NSApp.setActivationPolicy(.accessory)
         installCommandLineShim()
@@ -52,6 +187,11 @@ final class EngramApp: NSObject, NSApplicationDelegate {
         menu.addItem(stateItem)
         dashboardStateItem = NSMenuItem(title: "Dashboard: checking…", action: nil, keyEquivalent: "")
         menu.addItem(dashboardStateItem!)
+        updateItem = add(menu, "Check for Updates…", #selector(manualUpdate))
+        DispatchQueue.main.async { self.checkUpdates(manual: false) }
+        Timer.scheduledTimer(withTimeInterval: 6 * 3600, repeats: true) { [weak self] _ in
+            self?.checkUpdates(manual: false)
+        }
         menu.addItem(.separator())
         if role == "client" {
             add(menu, "Open dashboard", #selector(openDashboard))

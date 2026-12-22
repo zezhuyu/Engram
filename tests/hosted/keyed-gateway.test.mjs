@@ -56,7 +56,7 @@ test('ChatGPT defaults to personal, resolves readable names, and rejects scope o
   const gateway = spawn(process.execPath, [fileURLToPath(new URL('../../scripts/hosted/keyed-gateway.mjs', import.meta.url))], { stdio: ['ignore', 'ignore', 'pipe'], env: {
     ...process.env, GATEWAY_PORT: String(gatewayPort), ENGRAM_UPSTREAM: `http://127.0.0.1:${upstreamPort}/mcp`,
     GATEWAY_WORKSPACES: JSON.stringify([{ name: 'personal', tokenEnv: 'CHAT_TOKEN', scope: { type: 'workspace', workspaceId: 'personal' }, allowWrites: true }, { name: 'alpha', tokenEnv: 'ALPHA_TOKEN', scope: { type: 'workspace', workspaceId: 'alpha' }, allowWrites: false }, { name: 'beta', tokenEnv: 'BETA_TOKEN', scope: { type: 'workspace', workspaceId: 'beta', collectionId: 'notes' }, allowWrites: true }]),
-    GATEWAY_DYNAMIC_WORKSPACES: JSON.stringify(['alpha', 'beta', 'gamma', 'personal']), GATEWAY_DYNAMIC_TOKEN_ENV: 'PROJECT_TOKEN', GATEWAY_DYNAMIC_WRITABLE_WORKSPACES: JSON.stringify(['personal', 'alpha', 'gamma']),
+    GATEWAY_DYNAMIC_WORKSPACES: JSON.stringify(['alpha', 'beta', 'gamma', 'personal', 'HomeCloud']), GATEWAY_DYNAMIC_TOKEN_ENV: 'PROJECT_TOKEN', GATEWAY_DYNAMIC_WRITABLE_WORKSPACES: JSON.stringify(['personal', 'alpha', 'gamma']),
     CHAT_TOKEN: tokens.chat, PROJECT_TOKEN: tokens.project, ALPHA_TOKEN: tokens.alpha, BETA_TOKEN: tokens.beta
   } });
   gateway.stderr.on('data', chunk => { logs += chunk.toString(); });
@@ -67,7 +67,16 @@ test('ChatGPT defaults to personal, resolves readable names, and rejects scope o
   const call = async (id, name, args) => fetch(`${base}/mcp`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id, method: 'tools/call', params: { name, arguments: args } }) }).then(response => response.json());
   const listed = await fetch(`${base}/mcp`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) }).then(response => response.json());
   const searchSchema = listed.result.tools.find(tool => tool.name === 'engram_search');
-  assert.deepEqual(searchSchema.inputSchema.properties.workspace.enum, ['personal', 'alpha', 'beta', 'gamma', 'profile', 'user-insight', 'wiki']);
+  assert.equal(searchSchema.inputSchema.properties.workspace.enum, undefined, 'connector schema must not freeze workspace names');
+  assert.equal(searchSchema.inputSchema.properties.workspace.type, 'string');
+  assert.ok(listed.result.tools.some(tool => tool.name === 'engram_workspace_list'));
+  const discovered = JSON.parse((await call(39, 'engram_workspace_list', {})).result.content[0].text).workspaces;
+  assert.ok(discovered.some(item => item.name === 'HomeCloud' && item.allowWrites === false));
+  assert.ok(!discovered.some(item => item.name === 'inaccessible'));
+  assert.equal((await call(40, 'engram_search', { query: 'mixed-case', workspace: 'HomeCloud' })).result.isError, undefined);
+  assert.deepEqual(forwarded.at(-1).params.arguments.scopes, [{ type: 'workspace', workspaceId: 'HomeCloud' }]);
+  assert.equal((await call(41, 'engram_search', { query: 'mixed-case', workspace: 'homecloud' })).result.isError, undefined);
+  assert.deepEqual(forwarded.at(-1).params.arguments.scopes, [{ type: 'workspace', workspaceId: 'HomeCloud' }]);
   assert.match(searchSchema.description, /shared memory in personal: conversations are in chat and stated or accepted preferences are in preferences/);
   const chatRecordSchema = listed.result.tools.find(tool => tool.name === 'engram_chat_record');
   assert.match(chatRecordSchema.description, /Start a new conversation unless the user explicitly asks to continue a specific one/);
