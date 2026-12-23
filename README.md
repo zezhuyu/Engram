@@ -9,10 +9,10 @@
 **Shared memory for your AI tools, stored in a Markdown vault you control.** Save a project decision in Claude Code and pick it up in Codex later. Engram gives connected agents one place to search past work, save notes and handoffs, and read a wiki you maintain. Each agent sees only the workspaces you grant it.
 
 <p align="center">
-  <a href="docs/images/engram-demo.mp4"><img src="docs/images/engram-demo-thumbnail.png" alt="45-second demo: Claude Code saves a decision to Engram, a fresh Codex session retrieves it. Click to play." width="720"></a>
+  <a href="docs/images/engram-demo.mp4"><img src="docs/images/engram-demo.gif" alt="45-second demo: Claude Code saves a decision to Engram, a fresh Codex session retrieves it." width="720"></a>
 </p>
 
-<p align="center"><sub>45-second demo (click to play). Claude Code and Codex ran against an isolated demo vault with fictional data; the terminal windows replay their captured output.</sub></p>
+<p align="center"><sub>45-second demo (animated preview; click for the full-quality MP4). Claude Code and Codex ran against an isolated demo vault with fictional data; the terminal windows replay their captured output.</sub></p>
 
 [![CI](https://github.com/zezhuyu/Engram/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/zezhuyu/Engram/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) ![Status: early preview](https://img.shields.io/badge/status-early%20preview-orange)
 
