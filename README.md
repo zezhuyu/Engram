@@ -4,55 +4,43 @@
 
 <h1 align="center">Engram</h1>
 
-**Shared memory for your AI tools, stored in a Markdown vault you control.**
+<p align="center"><b>Your AI changes. Your knowledge stays.</b></p>
 
-Save a project decision in Codex and pick it up in Claude Code later. Engram gives connected AI tools a place to search past work, save notes and handoffs, and read a wiki you maintain. Each agent sees the workspaces and knowledge you grant it access to.
+**Shared memory for your AI tools, stored in a Markdown vault you control.** Save a project decision in Claude Code and pick it up in Codex later. Engram gives connected agents one place to search past work, save notes and handoffs, and read a wiki you maintain. Each agent sees only the workspaces you grant it.
 
-[Get started](#get-started) · [Set up with an agent](#set-up-with-an-ai-agent) · [How Dream works](#how-dream-works) · [How data is stored](#how-data-is-stored) · [Develop Engram](#develop-engram)
+<p align="center">
+  <a href="docs/images/engram-demo.mp4"><img src="docs/images/engram-demo-thumbnail.png" alt="45-second demo: Claude Code saves a decision to Engram, a fresh Codex session retrieves it. Click to play." width="720"></a>
+</p>
+
+<p align="center"><sub>45-second demo (click to play). Claude Code and Codex ran against an isolated demo vault with fictional data; the terminal windows replay their captured output.</sub></p>
+
+[![CI](https://github.com/zezhuyu/Engram/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/zezhuyu/Engram/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE) ![Status: early preview](https://img.shields.io/badge/status-early%20preview-orange)
+
+[Why Engram](#why-engram) · [Quick start](#quick-start) · [Supported agents and platforms](#supported-agents-and-platforms) · [Dream](#how-dream-works) · [Data ownership](#how-data-is-stored) · [Docs](#documentation-and-contributing)
 
 ![Codex, Claude Code, and other compatible MCP clients access one Engram server with per-client permissions.](docs/images/shared-memory.svg)
 
-## Get started
+## Why Engram
 
-1. **Install Engram Server** on the computer that will hold your vault. Open its dashboard and complete the first sign-in. Install Engram Client on other computers if you want a local dashboard, background delivery, or offline workspace replicas.
-2. **Connect your AI tools.** Give each agent a scoped credential and configure its connection to the server’s MCP endpoint. Use HTTPS for connections from other computers. Codex and Claude Code can also capture supported session events when you enable capture. Follow the [agent setup guide](docs/agent-configuration.md) or the [remote client walkthrough](docs/remote-client-setup.md).
-3. **Try it with two agents.** In the first, ask “Save our decision to use PostgreSQL in the Research workspace.” In the second, ask “What database did we choose for Research?” Give both agents access to that workspace.
+Native agent memory lives inside one product. Engram keeps your project knowledge outside any single tool.
 
-Check [GitHub Releases](https://github.com/zezhuyu/Engram/releases) for Apple silicon macOS disk images and Linux x64 Debian packages. Follow the [macOS install guide](macos/README.md) or [Linux install guide](linux/README.md) for setup and startup. If a matching installer is unavailable, try the local source build below.
+- **Independent of the model and the agent.** Claude Code, Codex and other compatible MCP clients read and write the same memory. Switching tools doesn't mean starting over.
+- **Yours, as plain Markdown.** The canonical store is a Markdown vault on a computer you control. Edits, deletes and restores append revisions, and search indexes can be rebuilt from the vault.
+- **Scoped access.** Each agent gets its own credential and sees only the workspaces you grant it.
+- **Optional passive capture.** For Claude Code and Codex, Engram can capture session events and recall them later. Capture is off until you consent.
+- **Optional Dream.** With a configured model, Dream looks across your material and proposes evidence-linked insights, including connections between unrelated projects. Nothing is accepted until you review it.
 
-### Set up with an AI agent
+## Quick start
 
-Paste this prompt into Codex, Claude Code, or another coding agent that can run commands on your computer.
+The shortest path is one computer, Engram Server only, and two agents.
 
-```text
-Set up Engram on this computer. Read docs/agent-configuration.md in the Engram
-checkout, or read the setup reference at:
-https://raw.githubusercontent.com/zezhuyu/Engram/main/docs/agent-configuration.md
+1. **Install the Server.** Download the Apple silicon macOS `.dmg` or the Linux x64 `.deb` for **Engram Server** from the [pinned preview build](https://github.com/zezhuyu/Engram/releases/tag/build-51157787884-1), verify it against `SHA256SUMS`, and follow the [macOS](macos/README.md) or [Linux](linux/README.md) install guide. Open the dashboard and create your password. Current macOS builds are not notarized; the macOS guide explains the one-time step to open them.
+2. **Connect two agents.** Give Claude Code and Codex each a scoped credential for the same workspace. The quickest way is to paste the [setup prompt](docs/agent-configuration.md#set-up-with-an-ai-agent) into one of them, or follow the [agent setup guide](docs/agent-configuration.md).
+3. **Hand off a decision.** In the first agent, say “Save our decision to use PostgreSQL in the Research workspace.” In a fresh session of the second, ask “What database did we choose for Research?”
 
-Ask me in one message whether to install Server, Client, or both, which installed
-AI tools to connect, and which workspace to use. For Server, ask where to keep
-the vault and how remote clients should reach it. For Client, ask for the MCP
-endpoint and the location of its credential file. Ask whether to enable passive
-capture or Dream, and wait for my answers.
+If it doesn't work, check **Clients** in the server dashboard for recent activity. [Setup checks and troubleshooting](docs/agent-configuration.md#verify-the-setup). Other machines, HTTPS, offline replicas and capture hooks are covered in the [remote client guide](docs/remote-client-setup.md). If no installer matches your system, build from source below.
 
-Install the newest matching installer from an approved version or a main branch
-preview on GitHub Releases after verifying its SHA256SUMS entry. If none matches,
-tell me how to proceed from source. Configure the selected services and MCP
-connections with scoped credentials. Keep the vault path on the server in a
-server-backed setup. Give capture hooks the server connection, and enable them
-only with my consent.
-
-Ask before using sudo, changing network exposure, editing shell startup files,
-enabling a remote model, or overwriting existing settings. Keep credentials out
-of chat and logs. Verify server reachability and workspace access, and report
-what you changed, how to undo it, and what still needs my attention.
-```
-
-### Verify your connection
-
-With both agents granted access to the same workspace, save a note from one and retrieve it from the other. If it fails, check **Clients** in the server dashboard for recent activity. On a machine where you installed Engram Client, `mdb service status` shows whether delivery is running. Run `mdb doctor --project` inside a configured project to inspect its workspace binding and available features. [Setup checks and troubleshooting](docs/agent-configuration.md#verify-the-setup)
-
-### Try a local vault from source
+### Build from source instead
 
 From a clone of this repository, with Node.js 22.13 or newer:
 
@@ -69,21 +57,39 @@ node bin/mdb.js dashboard --root ./my-vault
 
 Open the private setup URL printed in the terminal to create a dashboard password. This example uses the CLI and a local vault. To connect agents to a running server, follow the [agent setup guide](docs/agent-configuration.md).
 
-## See what’s happening
+## Supported agents and platforms
 
-The server dashboard shows storage and index health, workspaces, connected clients, capture, and scheduled jobs. Start with **Overview** to see what needs attention, then open **Dream & wiki** to inspect learning activity and proposals.
+| Capability | Claude Code | Codex | Other MCP clients |
+| --- | --- | --- | --- |
+| Read and write memory through Engram tools | Yes | Yes | Yes, if the client can call an MCP server |
+| Passive session capture and recall (opt-in) | Yes | Yes | No. Memory access is manual |
+| Verified in the demo above | Yes | Yes | Not tested |
 
-![Engram Server Overview showing vault integrity, search index, job queue, and the latest Dream run.](docs/images/dashboard.webp)
+| Platform | Server | Client (optional) |
+| --- | --- | --- |
+| macOS, Apple silicon | Disk image, ad hoc signed, not notarized | Disk image, ad hoc signed, not notarized |
+| Linux x64 (glibc, systemd) | Debian package, beta | Debian package, beta |
+| Other platforms | Build from source ([see Quick start](#build-from-source-instead)) | Build from source |
+
+**Engram Client is optional.** Install it on other computers if you want a local dashboard, background delivery, or offline workspace replicas. A single computer needs only the Server. **Dream needs a configured model.** Search, notes, handoffs and vault maintenance work without one.
 
 ## How Dream works
 
-Dream looks for connections across the material it can read and proposes evidence-linked insights. You can run it manually or enable the scheduler. A configured model is needed for synthesis. Search and deterministic vault maintenance work without one.
+Dream reads the material it is allowed to see and proposes insights, each linked to the notes it came from. Run it manually or enable the scheduler. It needs a configured model; see [model and privacy settings](docs/intelligence.md). Remote models need explicit opt-in.
 
-Open **Dream & wiki** to inspect results and their sources. Review proposed findings before relying on them, and use **Wiki review** for proposed wiki changes. See the [Dream guide](docs/dream.md) and [model and privacy settings](docs/intelligence.md).
+**Illustrative example.** Suppose one project's notes record a Python service that exposes a typed API, and an unrelated project's notes record a JavaScript front end that struggles with hand-written API calls. Dream could propose:
+
+> **Hypothesis:** Generate the JavaScript client from the Python service's API schema.
+> **Evidence:** the API-schema note in project A; the hand-written-client note in project B.
+> **Counterargument and test plan:** included with the proposal.
+
+This is a made-up example of the shape of a proposal, not output from a real run. Dream output stays a hypothesis with a counterargument and a test plan; it never becomes fact on its own.
+
+**Review step.** Proposals wait in **Dream & wiki** until you approve or reject them. Approval re-checks that the evidence exists and is readable, then writes the result to the vault. Rejection records a reason. Wiki changes go through **Wiki review**. See [Dream hypotheses and the review workflow](docs/intelligence.md#dream-hypotheses) and the [scheduler guide](docs/adaptive-intelligence.md).
 
 ![Engram Dream & wiki dashboard showing a completed run, elapsed time, and proposal counts.](docs/images/dream.webp)
 
-*Both screenshots show a synthetic demo vault. The completed Dream run used a scripted test model.*
+*The screenshots in this README show a synthetic demo vault. The completed Dream run used a scripted test model.*
 
 ## How data is stored
 
@@ -92,6 +98,12 @@ Use **workspaces** for project notes, decisions, tasks, and handoffs. Add collec
 ![Engram vault layout showing workspace and global buckets, canonical Markdown storage, and rebuildable indexes.](docs/images/database-architecture.svg)
 
 The vault preserves imported files and accepted revisions. Edits, deletes, and restores append revisions through Engram, and the committed journal records their history. Search indexes, including optional SQLite, can be rebuilt from the vault. In a server-backed setup, the server owns the vault location and agents connect through the server endpoint. See [storage and recovery](docs/storage-format.md) and [security and permissions](docs/security.md).
+
+### See what’s happening
+
+The server dashboard shows storage and index health, workspaces, connected clients, capture, and scheduled jobs. Start with **Overview** to see what needs attention, then open **Dream & wiki** to inspect learning activity and proposals.
+
+![Engram Server Overview showing vault integrity, search index, job queue, and the latest Dream run.](docs/images/dashboard.webp)
 
 ## Develop Engram
 
@@ -117,16 +129,31 @@ npm run verify
 
 Read the [architecture guide](docs/architecture.md) before changing storage or retrieval. Make vault writes through the SDK or CLI so permissions, revision history, and the journal stay consistent. The [operations guide](docs/operations.md) covers running and maintaining a server.
 
-## License
-
-Engram is licensed under the [MIT License](LICENSE). Bundled third-party components retain their own licenses.
-
-## Documentation
+## Documentation and contributing
 
 | I want to… | Start here |
 | --- | --- |
 | Connect Codex, Claude Code, or another supported client | [Agent setup](docs/agent-configuration.md) · [Integrations](integrations/README.md) |
 | Configure capture, recall, or offline access | [Memory](docs/memory.md) · [Remote clients and replicas](docs/remote-client-setup.md) |
 | Import a wiki or search saved material | [Wiki import](docs/wiki-import.md) · [Search and context](docs/search.md) |
-| Configure Dream, a model, or the scheduler | [Dream](docs/dream.md) · [Intelligence](docs/intelligence.md) · [Scheduler](docs/adaptive-intelligence.md) |
+| Configure Dream, a model, or the scheduler | [Dream and intelligence](docs/intelligence.md#dream-hypotheses) · [Scheduler](docs/adaptive-intelligence.md) |
 | Operate the server | [Dashboard](docs/dashboard.md) · [Operations](docs/operations.md) |
+
+## Project status and privacy
+
+Engram is an **early preview**. Expect rough edges and changes between builds. Current macOS installers are ad hoc signed and **not notarized**, and Linux builds are beta.
+
+- Your vault stays on the computer you choose. Engram makes no model calls unless you configure a model, and remote models need explicit opt-in.
+- Agents receive scoped credentials and see only the workspaces you grant them. Credentials stay out of chat and logs.
+- Passive capture is off until you consent. Capture only what you are comfortable storing.
+- Installer update checks send public release queries to GitHub without vault data or credentials.
+
+See [security and permissions](docs/security.md).
+
+## Contributing and feedback
+
+Bug reports, setup problems and ideas are welcome in [GitHub Issues](https://github.com/zezhuyu/Engram/issues). To contribute code, start with [Develop Engram](#develop-engram) and run `npm run verify` before opening a pull request. Please make vault writes through the SDK or CLI.
+
+## License
+
+Engram is licensed under the [MIT License](LICENSE). Bundled third-party components retain their own licenses.

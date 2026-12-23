@@ -4,6 +4,34 @@ This file is written for an AI agent that is helping a person install and config
 
 Engram is a local Markdown database for agent memory. **Server** holds the vault. **Client** machines send memory to a server. One machine can be both.
 
+## Set up with an AI agent
+
+Paste this prompt into Codex, Claude Code, or another coding agent that can run commands on your computer.
+
+```text
+Set up Engram on this computer. Read docs/agent-configuration.md in the Engram
+checkout, or read the setup reference at:
+https://raw.githubusercontent.com/zezhuyu/Engram/main/docs/agent-configuration.md
+
+Ask me in one message whether to install Server, Client, or both, which installed
+AI tools to connect, and which workspace to use. For Server, ask where to keep
+the vault and how remote clients should reach it. For Client, ask for the MCP
+endpoint and the location of its credential file. Ask whether to enable passive
+capture or Dream, and wait for my answers.
+
+Install the newest matching installer from an approved version or a main branch
+preview on GitHub Releases after verifying its SHA256SUMS entry. If none matches,
+tell me how to proceed from source. Configure the selected services and MCP
+connections with scoped credentials. Keep the vault path on the server in a
+server-backed setup. Give capture hooks the server connection, and enable them
+only with my consent.
+
+Ask before using sudo, changing network exposure, editing shell startup files,
+enabling a remote model, or overwriting existing settings. Keep credentials out
+of chat and logs. Verify server reachability and workspace access, and report
+what you changed, how to undo it, and what still needs my attention.
+```
+
 ## Rules for the agent
 
 1. **Ask before you act.** Ask the questions in [Questions to ask first](#questions-to-ask-first). Do not guess a role, URL, workspace or agent list.
@@ -206,7 +234,7 @@ Provider can also come from `ENGRAM_MODEL_PROVIDER=claude-cli|codex-cli|openai|o
 
 `mdb.yaml` `model:` keys: `provider`, `modelName`, `allowNetwork`, `baseUrl`, `apiKeyEnv`, `apiKeyRef`, `timeoutMs` (100–600000), `maxRetries` (0–6), `maxInputTokens`, `maxOutputTokens`. Details: [intelligence.md](intelligence.md).
 
-Dream schedule: `mdb intelligence schedule status|configure|pause|resume|tick|worker|service launchd|systemd|events`; `configure` takes `--enable|--disable --timezone IANA --time HH:MM --quiet-start HH:MM --quiet-end HH:MM`. The default is adaptive: first runs at 03:xx local time, then it learns quiet or low-load periods. See [dream.md](dream.md).
+Dream schedule: `mdb intelligence schedule status|configure|pause|resume|tick|worker|service launchd|systemd|events`; `configure` takes `--enable|--disable --timezone IANA --time HH:MM --quiet-start HH:MM --quiet-end HH:MM`. The default is adaptive: first runs at 03:xx local time, then it learns quiet or low-load periods. See [Dream hypotheses](intelligence.md#dream-hypotheses).
 
 ## Command reference
 
